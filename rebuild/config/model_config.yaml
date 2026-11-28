@@ -102,9 +102,9 @@ agy:
   # SemAI) -- a change there for an unrelated project would silently
   # change TriAPI's docs-tier model too, with nothing in this repo
   # recording it. Pinning here makes that explicit and immune to drift.
-  # Default writer (owner, 2026-11-27); deepseek.peak_fallback stays high.
-  model: "gemini-4-hydrogen-medium"
-  effort: "medium"
+  # Default writer (owner, 2026-11-22); same model as deepseek.peak_fallback.
+  model: "gemini-4-hydrogen-high"
+  effort: "high"
 
 # Subprocess timeouts (seconds).
 timeouts:
