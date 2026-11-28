@@ -185,7 +185,7 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
   Done (2026-11-12, `triapi_pf1_*`): `call_deepseek.py` calls `execute_agy(model=, effort=)`; `execute_openrouter` and the `openrouter:` config block deleted.
   Trap: agy `--mode plan` on Hydrogen answers with a plan and asks for approval; end every prompt with "plan approved, reply with ... only, no other text".
   Always diff the full response, not just the requested function.
-- Owner (2026-11-22): `agy.model` is `gemini-4-hydrogen-high` (effort high), the default writer; also the DeepSeek peak fallback coder.
+- Owner (2026-11-27): `agy.model` is `gemini-4-hydrogen-medium` (effort medium), the default writer; DeepSeek peak fallback stays `gemini-4-hydrogen-high`.
 - Fact (2026-11-12): Fedora `agy models` lists Gemini 4 Argon and Hydrogen (low to xhigh); Argon stays an escalation rung.
 - agy occasionally wraps a plain-file reply in a stray triple-backtick fence despite "file content only" instructions — strip before applying.
 - `~/.claude/hooks/dispatch-gate.sh` (global PreToolUse hook on Edit|Write|NotebookEdit): hard `deny` on any path in `~/.claude/dispatch-gate-paths.txt`.
