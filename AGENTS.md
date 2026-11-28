@@ -127,9 +127,9 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 - Gaps (verified): one stale flash rate (`model_config.yaml` `deepseek_reference_pricing`, moved from deleted `tiers.yaml`); rows lack model, provider, cache-hit tokens, peak flag, response sha.
 - Gaps (verified): cap is all-time cumulative; fallback calls log 0/0 tokens; `call_agy.py` logs nothing; one malformed log line crashes every `check_budget`.
 - Gap (verified): no outcome record; applied, rolled back and refused responses cannot be joined to spend, so effectiveness is unmeasurable.
-- Step 1: per-model pricing (cache hit, miss, output, peak multiplier, `last_verified`) in `model_config.yaml`; `cost.py` now reads it there; rates wait for step 3 (else the $5 cap blocks).
+- Step 1: per-model pricing (cache hit, miss, output, peak multiplier, `last_verified`) in `model_config.yaml`; `cost.py` reads it there; rates deferred by owner decision.
 - Step 2: `execute_*` return a usage record (prompt hit and miss, completion); log row v2 adds provider, model, peak, cost at call time, response sha.
-- Step 3: the $5 all-time cap becomes report-only (DeepSeek capped at source, owner 2026-10-13); legacy rows priced as V4 Pro, tagged legacy; bad lines skipped, counted.
+- Step 3: legacy rows priced at flash rates, tagged legacy; bad lines skipped, counted.
 - Step 4: `apply_dispatch.py` appends an outcome row (response sha, target, applied, rolled back, refused, test counts).
 - Step 5: report command: spend by day, task, model; accept rate; cost per applied change; spend on rejected responses; retries per task.
 - Owner (2026-10-13): DeepSeek stays as before this session unless an optimization or new gap is found.
@@ -180,12 +180,13 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 - `rebuild/tasks/*.md` are per-run dispatch task descriptions, not pipeline code — gitignored, ephemeral.
   Often reference a target repo's absolute path from whichever machine dispatched them.
 - `rebuild/scripts/llm_client.py` calls no local model — cloud only (DeepSeek, Planner/Nemotron on OpenRouter, plus local `agy` which is not Ollama).
-- Spend cap: `cost.check_budget`, $5.00 default in `model_config.yaml`, hard-blocks `call_deepseek.py` before the API call, no bypass flag — confirmed the only call site.
+- Spend cap: `cost.check_budget` reports only (`.inf`, lifted); a number in `deepseek.spend_limit_usd` re-arms the `call_deepseek.py` block (the only call site).
 - Owner (2026-11-12): DeepSeek peak-hours fallback is agy `gemini-4-hydrogen-high`, effort high (`deepseek.peak_fallback`); deliberate opt-in step up, not an automatic escalation.
   Done (2026-11-12, `triapi_pf1_*`): `call_deepseek.py` calls `execute_agy(model=, effort=)`; `execute_openrouter` and the `openrouter:` config block deleted.
   Trap: agy `--mode plan` on Hydrogen answers with a plan and asks for approval; end every prompt with "plan approved, reply with ... only, no other text".
   Always diff the full response, not just the requested function.
 - Owner (2026-11-22): `agy.model` is `gemini-4-hydrogen-high` (effort high), the default writer; also the DeepSeek peak fallback coder.
+- Owner (2026-11-28): DeepSeek model is `deepseek-flash` (thinking disabled); `deepseek.spend_limit_usd` is `.inf` (cap lifted, prepaid balance caps spend at source).
 - Fact (2026-11-12): Fedora `agy models` lists Gemini 4 Argon and Hydrogen (low to xhigh); Argon stays an escalation rung.
 - agy occasionally wraps a plain-file reply in a stray triple-backtick fence despite "file content only" instructions — strip before applying.
 - `~/.claude/hooks/dispatch-gate.sh` (global PreToolUse hook on Edit|Write|NotebookEdit): hard `deny` on any path in `~/.claude/dispatch-gate-paths.txt`.

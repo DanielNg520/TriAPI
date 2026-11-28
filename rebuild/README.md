@@ -10,7 +10,7 @@ Task queue and LLM call scaffold with manual audit step before applying.
 - `scripts/llm_client.py` — `execute_deepseek()`, `execute_planner()`, `execute_agy()` (optional per-call `model`, `effort`).
 - `scripts/openrouter_sanitizer.py` — sanitizes Planner (OpenRouter) text (content filter blocks email/phone/IP-shaped tokens).
 - `scripts/cost.py` — logs DeepSeek tokens and cost to `logs/cost_log.jsonl`.
-- `scripts/call_deepseek.py`, `scripts/call_agy.py` — CLI wrappers, print response to stdout. `call_deepseek.py` hard-blocks if cumulative spend exceeds `model_config.yaml`'s `deepseek.spend_limit_usd` ($5.00 default, no bypass flag) and runs the task through agy with `deepseek.peak_fallback` during peak hours.
+- `scripts/call_deepseek.py`, `scripts/call_agy.py`: CLI wrappers, print response to stdout. `call_deepseek.py` blocks only if cumulative spend exceeds `deepseek.spend_limit_usd` (`.inf`, lifted by default) and runs the task through agy with `deepseek.peak_fallback` during peak hours.
 - `scripts/call_planner.py` — CLI interface for invoking the Planner role, structured identically to `call_deepseek.py`/`call_agy.py` with `--prompt-file` and `--system-file` options, outputting generated text to stdout. Backed by `execute_planner()` in `scripts/llm_client.py`, which dispatches requests to OpenRouter according to the configuration defined in `config/model_config.yaml`'s `planner:` section.
 - `scripts/task_queue.py` — task queue CLI (`add`, `list`, `approve`, `claim`, `complete`, `tui`).
 - `scripts/tui.py` — interactive Textual terminal driver (`App` class + `main()`).
