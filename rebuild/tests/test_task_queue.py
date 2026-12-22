@@ -42,6 +42,49 @@ def test_cmd_add_creates_pending_task(conn, capsys):
     assert [e["event_type"] for e in events] == ["created"]
 
 
+def _seed_two_tasks(conn, capsys):
+    ids = []
+    for description in ("first task", "second task"):
+        assert queue.cmd_add(make_args(description=description, worker="deepseek"), conn) == 0
+        ids.append(capsys.readouterr().out.strip())
+    return ids
+
+
+@pytest.mark.parametrize("bad_depends_on", ["unknown-id", "A B", ""])
+def test_cmd_add_rejects_invalid_depends_on(conn, capsys, bad_depends_on):
+    first_id, second_id = _seed_two_tasks(conn, capsys)
+    value = bad_depends_on.replace("A", first_id).replace("B", second_id)
+
+    tasks_before = conn.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+    events_before = conn.execute("SELECT * FROM events ORDER BY id").fetchall()
+
+    rc = queue.cmd_add(make_args(description="new task", worker="deepseek", depends_on=value), conn)
+    captured = capsys.readouterr()
+
+    assert rc == 1
+    assert captured.out == ""
+    if bad_depends_on == "":
+        assert captured.err.strip() != ""
+    else:
+        assert value in captured.err
+
+    tasks_after = conn.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+    events_after = conn.execute("SELECT * FROM events ORDER BY id").fetchall()
+    assert [tuple(r) for r in tasks_after] == [tuple(r) for r in tasks_before]
+    assert [tuple(r) for r in events_after] == [tuple(r) for r in events_before]
+
+
+def test_cmd_add_accepts_valid_depends_on(conn, capsys):
+    first_id, _ = _seed_two_tasks(conn, capsys)
+
+    rc = queue.cmd_add(make_args(description="dependent task", worker="deepseek", depends_on=first_id), conn)
+    assert rc == 0
+
+    new_id = capsys.readouterr().out.strip()
+    row = conn.execute("SELECT depends_on FROM tasks WHERE id = ?", (new_id,)).fetchone()
+    assert row["depends_on"] == first_id
+
+
 def test_cmd_list_filters_by_status(conn, capsys):
     queue.cmd_add(make_args(description="a"), conn)
     id_a = capsys.readouterr().out.strip()

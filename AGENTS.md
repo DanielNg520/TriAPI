@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (217 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (221 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -137,12 +137,6 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
-- Next session, in order (owner, 2026-12-21):
-  1. Fix the `--depends-on` trap below: `cmd_add` (`task_queue.py:88`) inserts the value unchecked; reject anything but one existing task id, with regression tests.
-     Several parents would need a schema change: out of scope. Delete the trap lines with the fix.
-  2. Trim "Future plans" Virtual Codebase Plan to current facts: it has shipped, so it is not a queued plan.
-  3. Check the first off-peak DeepSeek row in `cost_log.jsonl`; live cache hit and miss fields are unverified (documented names, mocked tests only).
-  4. Run "wrap up": the audit covers everything since `1a6cd5e`.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
 - 2026-10-09: a test-task excerpt must include the class fixture/setup it uses, or DeepSeek invents APIs (Archiver t13 rejected).
 - 2026-10-09: interdependent edits to one file: check each with a single-test command, full suite only on the last (else each rolls back).
@@ -162,8 +156,6 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 - Gap: `agy` (Google's Antigravity CLI) still has no install doc here — OAuth-only, no known download URL found on any machine checked.
 - Manual test-task cleanup: deleting a `tasks` row alone leaves an orphaned `events` row (no FK cascade) — delete from both tables.
 - Python version floor: 3.10 (PEP 604 `X | None`).
-- `task_queue.py`'s schema is single-parent only — `--depends-on` silently corrupts on multiple space-joined ids.
-  Validate a bulk `add` sequence's dependencies resolve to real task ids right away, don't wait for a `claim` failure.
 - `rebuild/tasks/*.md` are per-run dispatch task descriptions, not pipeline code — gitignored, ephemeral.
   Often reference a target repo's absolute path from whichever machine dispatched them.
 - `rebuild/scripts/llm_client.py` calls no local model — cloud only (DeepSeek, Planner/Nemotron on OpenRouter, plus local `agy` which is not Ollama).
@@ -189,38 +181,16 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 ## Findings
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
-## Future plans (queued, not started)
+## Virtual Codebase Plan (VCB, large-file edits)
 
-### 1. Virtual Codebase Plan — tiered Planner-Materializer for large-file edits
+File map and entrypoint: `rebuild/README.md`. Python targets only (`ast.parse` check).
 
-Goal: a local model drafts edits on oversized files without hitting context limits.
-A cloud model then integrates the draft into the real file precisely.
-
-- Slicer: revised 2026-09-09, no Tree-sitter — reuse the already-installed/indexed CodeGraph CLI instead.
-  `codegraph node <file> --symbols-only` gives every other symbol's signature; `codegraph node <target-symbol>` gives its full verbatim source; the file's own import block is grabbed by a plain text read.
-  No new parsing dependency needed — see carryover above for the hands-on verification.
-- Produces a small skeleton file: imports, other functions'/class's signatures only, target function in full.
-- Local Planner (Tier 4-equivalent): drafts logic on the skeleton. Correctness only, formatting doesn't matter.
-- Cloud Materializer (DeepSeek/Gemini): given the full real file (prompt-cached) plus the local draft, emits a patch.
-- Emit a Search/Replace block, not a unified diff — benchmarks show ~59% vs ~26% success rate.
-- Patcher: normalize whitespace before matching, apply in-memory only, never write to disk directly.
-- Re-parse (via CodeGraph re-sync, or a plain `ast.parse`/`py_compile` check) after applying; one-shot auto-correct on syntax failure; commit only once it parses clean.
-- Known building block: root `scripts/edit_blocks.py` already does Search/Replace materialization — reuse/extend, don't rebuild.
-- Status: chain fully shipped 2026-09-10 — Slicer, Patcher, Materializer,
-  Planner/DeepSeek call wrappers, `vcb_run.py` entrypoint. 99/99 rebuild
-  tests pass. File map and per-module contracts: `rebuild/README.md`.
-- Design decisions and rationale for each piece: git log on
-  `rebuild/scripts/vcb_*.py`, not repeated here.
-- Live smoke test passed 2026-09-10: real end-to-end run against
-  the since-deleted `scripts/dispatcher.py`'s `_default_build_cmd` (1279 lines) produced a
-  correct, syntactically valid patch; rest of the file byte-for-byte
-  unchanged; disk untouched (`run_vcb` only returns content).
-- Bug found by that test, fixed same session: `run_vcb` and
-  `vcb_slicer.build_skeleton` both called plain `open(file_path)`, but
-  `codegraph` resolves `file_path` relative to `repo_path` regardless of
-  cwd — the two only agreed by coincidence. Both call sites now join
-  `repo_path`/`file_path`. Mocked tests couldn't catch this; only the live
-  run did. 99/99 rebuild tests still pass.
+- Slicer skeleton: imports, other symbols' signatures, target symbol in full; built from `codegraph node`, so the target repo needs a CodeGraph index.
+- Planner (`call_planner.py`) drafts logic on the skeleton; DeepSeek gets the full file plus draft and returns SEARCH/REPLACE blocks.
+- Patches use SEARCH/REPLACE, not unified diffs, through root `scripts/edit_blocks.py`; reuse it, never add a second patch engine.
+- One retry on an apply or syntax failure, then `run_vcb` returns an error.
+- The DeepSeek step runs with `--no-fallback`, so VCB raises during peak hours.
+- Trap: `codegraph` resolves `file_path` against `repo_path`, not cwd; any new file read must join the two. Mocked tests miss this.
 
 ## Archive
 

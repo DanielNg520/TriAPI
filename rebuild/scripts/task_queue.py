@@ -87,7 +87,22 @@ def cmd_add(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
 
     args used: description (str, required), worker (str|None), depends_on
     (str|None).
+
+    If depends_on is not None, it must be the id of an existing task,
+    matched exactly; otherwise print a message naming the value to stderr,
+    return 1, print nothing to stdout, and write nothing.
     """
+    if args.depends_on is not None:
+        row = conn.execute(
+            "SELECT 1 FROM tasks WHERE id = ?", (args.depends_on,)
+        ).fetchone()
+        if row is None:
+            print(
+                f"invalid depends_on {args.depends_on!r}: exactly one existing task id is expected",
+                file=sys.stderr,
+            )
+            return 1
+
     task_id = new_task_id()
     ts = utcnow()
     conn.execute(
