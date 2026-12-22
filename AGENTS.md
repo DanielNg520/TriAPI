@@ -170,7 +170,7 @@ Last audit: 2026-12-22 wrap-up (audited through `9f02ca2`; 1 new finding)
   Often reference a target repo's absolute path from whichever machine dispatched them.
 - `rebuild/scripts/llm_client.py` calls no local model — cloud only (DeepSeek, Planner/Nemotron on OpenRouter, plus local `agy` which is not Ollama).
 - Spend cap: `cost.check_budget` reports only (`.inf`, lifted); a number in `deepseek.spend_limit_usd` re-arms the `call_deepseek.py` block (the only call site).
-- Owner (2026-12-22): DeepSeek peak-hours fallback is agy `gemini-helium-high`, effort high (`deepseek.peak_fallback`); deliberate opt-in step up, not an automatic escalation.
+- Owner (2026-12-22): DeepSeek peak-hours fallback is agy `gemini-4-neon-high`, effort high (`deepseek.peak_fallback`); deliberate opt-in step up, not an automatic escalation.
   Trap: agy `--mode plan` can answer with a plan and asks for approval; end every prompt with "plan approved, reply with ... only, no other text".
   Always diff the full response, not just the requested function.
 - Owner (2026-12-22): `agy.model` is `gemini-helium-high` (effort high), the default writer.

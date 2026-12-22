@@ -22,7 +22,7 @@ deepseek:
   # During peak, call_deepseek.py runs the task through agy with this model and
   # effort instead of DeepSeek (owner, 2026-12-22: deliberate step up, opt-in).
   peak_fallback:
-    model: "gemini-helium-high"
+    model: "gemini-4-neon-high"
     effort: "high"
   # Chinese statutory holiday rest days (Beijing calendar dates, State Council
   # General Office notice of 2025-11-04). Weekday dates listed here are off-peak.
@@ -109,7 +109,7 @@ agy:
   # SemAI) -- a change there for an unrelated project would silently
   # change TriAPI's docs-tier model too, with nothing in this repo
   # recording it. Pinning here makes that explicit and immune to drift.
-  # Default writer (owner, 2026-12-22); same model as deepseek.peak_fallback.
+  # Default writer (owner, 2026-12-22).
   model: "gemini-helium-high"
   effort: "high"
 
