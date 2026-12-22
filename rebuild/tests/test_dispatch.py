@@ -1,10 +1,14 @@
 import hashlib
+import os
+import signal
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from unittest.mock import patch
 
-from scripts.dispatch import apply_change, dispatch_task
+from scripts.dispatch import apply_change, dispatch_task, find_saved_original
 
 
 def test_apply_change_new_content(tmp_path):
@@ -241,6 +245,106 @@ def test_dispatch_task_crlf_target_restores_exact_bytes(
     assert path.read_bytes() == b"old\r\n"
     assert result["rolled_back"] is True
     assert not list(tmp_path.glob("file.txt.*.dispatch-orig"))
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_dispatch_task_saved_original_present_during_verify_and_removed_after(
+    tmp_path, isolated_ledger, passed
+):
+    path = tmp_path / "[id].txt"
+    path.write_bytes(b"old\r\n")
+    digest = hashlib.sha256(b"old\r\n").hexdigest()[:12]
+    expected_original = tmp_path / f"[id].txt.{digest}.dispatch-orig"
+    seen = []
+
+    def verify_side_effect(*args, **kwargs):
+        saved = find_saved_original(path)
+        seen.append((saved, saved.read_bytes()))
+        return {"passed": passed, "summary": "s", "evidence": {}}
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        dispatch_task(path, new_content="new\n")
+
+    assert seen == [(expected_original, b"old\r\n")]
+    assert find_saved_original(path) is None
+
+
+def test_dispatch_task_mixed_line_endings_error_leaves_target_unchanged(
+    tmp_path, isolated_ledger
+):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"a\r\nb\n")
+
+    result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert "Dispatch error" in result["summary"]
+    assert path.read_bytes() == b"a\r\nb\n"
+    assert find_saved_original(path) is None
+
+
+def test_dispatch_task_missing_target_reports_dispatch_error(
+    tmp_path, isolated_ledger
+):
+    path = tmp_path / "missing.txt"
+
+    result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert "Dispatch error" in result["summary"]
+    assert find_saved_original(path) is None
+
+
+def test_dispatch_task_sigkill_during_verify_leaves_recoverable_original(
+    tmp_path, isolated_ledger
+):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\r\n")
+    project_root = Path(__file__).resolve().parent.parent
+    code = (
+        "import os, signal\n"
+        "import scripts.dispatch as d\n"
+        "def _kill(*a, **k):\n"
+        "    os.kill(os.getpid(), signal.SIGKILL)\n"
+        "d.verify_task = _kill\n"
+        f"d.dispatch_task({repr(str(path))}, new_content='new\\n')\n"
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-c", code], cwd=project_root, timeout=30
+    )
+
+    assert proc.returncode == -signal.SIGKILL
+    assert path.read_bytes() == b"new\r\n"
+    assert find_saved_original(path).read_bytes() == b"old\r\n"
+
+
+def test_dispatch_task_editor_replaces_target_between_rollback_compare_and_write(
+    tmp_path, isolated_ledger, monkeypatch
+):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+    real_open = Path.open
+
+    def fake_open(self, mode="r", *args, **kwargs):
+        handle = real_open(self, mode, *args, **kwargs)
+        if self == path and mode == "r+b":
+            sibling = path.with_name("file.txt.edit-tmp")
+            sibling.write_bytes(b"edited\n")
+            os.replace(sibling, path)
+        return handle
+
+    monkeypatch.setattr(Path, "open", fake_open)
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.return_value = {"passed": False, "summary": "s", "evidence": {}}
+        result = dispatch_task(path, new_content="new\n")
+
+    assert path.read_bytes() == b"edited\n"
+    assert result["edit_kept"] is True
+    assert result["rolled_back"] is False
+    assert find_saved_original(path).read_bytes() == b"old\n"
 
 
 def test_apply_change_search_replace_blocks_preserves_crlf(tmp_path):

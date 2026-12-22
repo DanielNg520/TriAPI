@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (246 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (255 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -102,10 +102,12 @@ Seam: an agy reply cut exactly between two blocks is undetectable; check every r
 A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
 `--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file, unless edited meanwhile.
 A verifier that raises rolls back the same way (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
-Seam: a hard kill (SIGKILL) during `--new` verification can leave a partial or unverified target; delete it before rerunning.
+The original is saved beside the target as `<name>.<sha12>.dispatch-orig` before applying, and removed when the run finishes.
+A leftover one means a hard kill or a kept edit; the next run refuses. Reconcile the target, delete the saved file, rerun.
 If the target changed during verification, the run fails but the file is kept, failed patch included; reconcile it by hand.
-The instant between that comparison and the restore stays unguarded; no file locking (owner, 2026-12-22).
-The original is saved beside it as `<name>.<sha12>.dispatch-orig`; delete that file afterwards.
+Rollback never overwrites an editor's save-by-replace; no file locking (owner, 2026-12-22).
+Seam: an in-place write landing within rollback's own read-then-write can still be lost.
+Seam: a hard kill between creating an empty `--new` target and saving its marker gives "target already exists"; delete the empty file.
 Trap: a `--check` that rewrites the target (e.g. a formatter) counts as such an edit; use check-only modes.
 A `--new` file starting with `#!` gets execute permission before verification (owner, 2026-11-13).
 `dispatch_task` appends the final file sha256 to the ledger (`DISPATCH_LEDGER_PATH`, default `~/.local/state/dispatch-ledger/applied.sha256`) only after verification passes.

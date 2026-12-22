@@ -255,6 +255,56 @@ def test_new_verify_interrupt_after_edit_keeps_target(capsys, monkeypatch, tmp_p
     assert target.read_text() == "edited\n"
 
 
+def test_leftover_dispatch_orig_refuses_edit_mode(capsys, tmp_path):
+    target, response = _make_edit(tmp_path)
+    leftover = target.with_name(f"{target.name}.0123456789ab.dispatch-orig")
+    leftover.write_bytes(b"old\n")
+
+    assert apply_dispatch.main(["--target", str(target), "--response", str(response)]) == 1
+    assert target.read_bytes() == b"a\nb\n"
+    assert leftover.exists()
+
+    leftover.unlink()
+    assert apply_dispatch.main(["--target", str(target), "--response", str(response)]) == 0
+    assert target.read_bytes() == b"x\nb\n"
+
+
+def test_leftover_dispatch_orig_refuses_new_mode(capsys, tmp_path):
+    target = tmp_path / "new_target.txt"
+    target.write_text("partial")
+    leftover = target.with_name(f"{target.name}.0123456789ab.dispatch-orig")
+    leftover.write_bytes(b"")
+    response = write_response_text("```python\nnew content\n```\n", tmp_path)
+
+    assert apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new"]
+    ) == 1
+    assert str(leftover) in capsys.readouterr().err
+
+    leftover.unlink()
+    target.unlink()
+    assert apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new"]
+    ) == 0
+    assert target.read_text() == "new content\n"
+
+
+def test_new_verify_failure_after_edit_keeps_saved(capsys, monkeypatch, tmp_path):
+    target = tmp_path / "failed_verify.txt"
+    response = write_response_text("```python\nnew content\n```\n", tmp_path)
+
+    def fake(target, old, new, args):
+        target.write_text("edited\n")
+        return {"passed": False, "summary": "bad", "evidence": {}, "rolled_back": True}
+
+    monkeypatch.setattr("scripts.apply_dispatch.run_dispatch", fake)
+
+    assert apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new"]
+    ) == 1
+    assert target.read_text() == "edited\n"
+
+
 def _edit_check_script(tmp_path: Path) -> Path:
     script = tmp_path / "edit_check.py"
     script.write_text(

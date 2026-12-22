@@ -10,7 +10,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts._root_edit_blocks import apply_edit_blocks
-from scripts.dispatch import dispatch_task, load_stored_response, record_outcome
+from scripts.dispatch import (
+    dispatch_task,
+    find_saved_original,
+    load_stored_response,
+    record_outcome,
+)
 from scripts.llm_client import extract_code_block
 
 
@@ -112,6 +117,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
+        saved = find_saved_original(args.target)
+        if saved is not None:
+            raise ValueError(
+                f"an earlier run on this target was interrupted or kept an edit; the original is saved at {saved} (empty means the target was new). Reconcile the target, delete the saved file, then rerun"
+            )
         if args.new:
             old_content, new_content = prepare_new(args.target, response_text, args.language)
         else:
@@ -134,13 +144,10 @@ def main(argv: list[str] | None = None) -> int:
                 args.target.chmod(mode | ((mode & 0o444) >> 2))
 
         result = run_dispatch(args.target, old_content, new_content, args)
-    except BaseException:
+    finally:
+        # Rollback leaves a new target empty; non-empty content is verified or edited by someone else.
         if args.new and args.target.is_file() and args.target.stat().st_size == 0:
             args.target.unlink(missing_ok=True)
-        raise
-
-    if args.new and not result["passed"] and not result.get("edit_kept"):
-        args.target.unlink(missing_ok=True)
 
     if result["passed"]:
         outcome = "applied"

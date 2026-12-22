@@ -1,3 +1,4 @@
+import glob
 import hashlib
 import json
 import os
@@ -129,25 +130,46 @@ def apply_change(
     return original
 
 
+def _saved_original_path(path: Path, original_bytes: bytes) -> Path:
+    digest = hashlib.sha256(original_bytes).hexdigest()[:12]
+    return path.with_name(f"{path.name}.{digest}.dispatch-orig")
+
+
+def find_saved_original(path: str | Path) -> Path | None:
+    p = Path(path)
+    pattern = f"{glob.escape(p.name)}.????????????.dispatch-orig"
+    matches = sorted(p.parent.glob(pattern))
+    return matches[0] if matches else None
+
+
 def _roll_back(
     file_path: str,
     original_bytes: bytes,
     applied_bytes: bytes,
+    saved_path: Path,
 ) -> str | None:
     path = Path(file_path)
+    edited = False
     try:
-        current_bytes = path.read_bytes()
+        # The handle is the file that was compared, so it cannot overwrite a
+        # replacement an editor swapped in; the re-read detects that swap.
+        with path.open("r+b") as handle:
+            current_bytes = handle.read()
+            edited = current_bytes != applied_bytes
+            if not edited:
+                handle.seek(0)
+                handle.write(original_bytes)
+                handle.truncate()
+        if not edited and path.read_bytes() != original_bytes:
+            edited = True
     except FileNotFoundError:
         path.write_bytes(original_bytes)
-        return None
-    if current_bytes == applied_bytes:
-        path.write_bytes(original_bytes)
+    if not edited:
+        saved_path.unlink(missing_ok=True)
         return None
     if not original_bytes:
+        saved_path.unlink(missing_ok=True)
         return "target edited during verification, kept as is"
-    digest = hashlib.sha256(original_bytes).hexdigest()[:12]
-    saved_path = path.with_name(f"{path.name}.{digest}.dispatch-orig")
-    saved_path.write_bytes(original_bytes)
     return f"target edited during verification, kept as is; original saved to {saved_path}"
 
 
@@ -162,11 +184,16 @@ def dispatch_task(
     timeout: int = 120,
     require_tests: bool = True,
 ) -> dict:
+    saved_path = None
     try:
         original_bytes = Path(file_path).read_bytes()
+        saved_path = _saved_original_path(Path(file_path), original_bytes)
+        saved_path.write_bytes(original_bytes)
         original_content = apply_change(file_path, new_content, search_replace_blocks)
         applied_bytes = Path(file_path).read_bytes()
     except (ValueError, FileNotFoundError) as err:
+        if saved_path is not None:
+            saved_path.unlink(missing_ok=True)
         return {
             "passed": False,
             "summary": f"Dispatch error: {err}",
@@ -188,7 +215,7 @@ def dispatch_task(
             require_tests=require_tests,
         )
     except Exception as err:
-        message = _roll_back(file_path, original_bytes, applied_bytes)
+        message = _roll_back(file_path, original_bytes, applied_bytes, saved_path)
         if message is not None:
             return {
                 "passed": False,
@@ -204,13 +231,13 @@ def dispatch_task(
             "rolled_back": True,
         }
     except BaseException:
-        message = _roll_back(file_path, original_bytes, applied_bytes)
+        message = _roll_back(file_path, original_bytes, applied_bytes, saved_path)
         if message is not None:
             print(message, file=sys.stderr)
         raise
 
     if result["passed"] is False:
-        message = _roll_back(file_path, original_bytes, applied_bytes)
+        message = _roll_back(file_path, original_bytes, applied_bytes, saved_path)
         if message is not None:
             return {
                 **result,
@@ -221,4 +248,5 @@ def dispatch_task(
         return {**result, "rolled_back": True}
 
     record_applied(file_path)
+    saved_path.unlink(missing_ok=True)
     return {**result, "rolled_back": False}
