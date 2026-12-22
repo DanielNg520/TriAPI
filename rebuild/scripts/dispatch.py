@@ -126,18 +126,30 @@ def dispatch_task(
             "rolled_back": False,
         }
 
-    result = verify_task(
-        file_path=file_path,
-        before_content=original_content,
-        expected_content=new_content,
-        search_replace_blocks=search_replace_blocks,
-        allowed_function_name=allowed_function_name,
-        allowed_line_range=allowed_line_range,
-        test_cmd=test_cmd,
-        cwd=cwd,
-        timeout=timeout,
-        require_tests=require_tests,
-    )
+    try:
+        result = verify_task(
+            file_path=file_path,
+            before_content=original_content,
+            expected_content=new_content,
+            search_replace_blocks=search_replace_blocks,
+            allowed_function_name=allowed_function_name,
+            allowed_line_range=allowed_line_range,
+            test_cmd=test_cmd,
+            cwd=cwd,
+            timeout=timeout,
+            require_tests=require_tests,
+        )
+    except Exception as err:
+        restore_file(file_path, original_content)
+        return {
+            "passed": False,
+            "summary": f"Verification error: {err!r}",
+            "evidence": {"verification_error": repr(err)},
+            "rolled_back": True,
+        }
+    except BaseException:
+        restore_file(file_path, original_content)
+        raise
 
     if result["passed"] is False:
         restore_file(file_path, original_content)

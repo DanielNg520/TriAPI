@@ -91,6 +91,34 @@ def test_dispatch_task_apply_error_returns_failure(tmp_path):
     mock_verify.assert_not_called()
 
 
+def test_dispatch_task_verify_exception_rolls_back(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_text("old\n")
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = FileNotFoundError("PYTHONPATH=core")
+        result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert result["rolled_back"] is True
+    assert "Verification error" in result["summary"]
+    assert path.read_text() == "old\n"
+    assert not isolated_ledger.exists()
+
+
+def test_dispatch_task_verify_interrupt_restores_and_reraises(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_text("old\n")
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = KeyboardInterrupt
+        with pytest.raises(KeyboardInterrupt):
+            dispatch_task(path, new_content="new\n")
+
+    assert path.read_text() == "old\n"
+    assert not isolated_ledger.exists()
+
+
 def test_apply_change_search_replace_blocks_preserves_crlf(tmp_path):
     path = tmp_path / "file.txt"
     path.write_bytes(b"aaa bbb ccc\r\n")

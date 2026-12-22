@@ -1,3 +1,5 @@
+import sys
+
 from scripts.verify import (
     parse_test_output,
     run_test_command,
@@ -50,7 +52,7 @@ def test_run_test_command_prefers_stdout_over_noisy_stderr(tmp_path):
         "print('3 passed in 0.01s')\n"
         "print('Ran 99 tests\\n\\nOK', file=sys.stderr)\n"
     )
-    result = run_test_command(["python3", str(script)])
+    result = run_test_command([sys.executable, str(script)])
     assert result["counts"]["passed"] == 3
     assert result["passed"] is True
 
@@ -73,7 +75,7 @@ def test_run_test_command_zero_executed_fails(tmp_path):
         "import pytest\n\n\ndef test_skipped():\n    pytest.skip('skip')\n",
         encoding="utf-8",
     )
-    result = run_test_command(["python3", "-m", "pytest", "-v", str(test_file)])
+    result = run_test_command([sys.executable, "-m", "pytest", "-v", str(test_file)])
     assert result["passed"] is False
     assert result["zero_executed"] is True
 
@@ -81,7 +83,7 @@ def test_run_test_command_zero_executed_fails(tmp_path):
 def test_run_test_command_real_pass(tmp_path):
     test_file = tmp_path / "test_pass.py"
     test_file.write_text("def test_pass():\n    assert True\n", encoding="utf-8")
-    result = run_test_command(["python3", "-m", "pytest", "-v", str(test_file)])
+    result = run_test_command([sys.executable, "-m", "pytest", "-v", str(test_file)])
     assert result["passed"] is True
 
 
@@ -125,13 +127,13 @@ def test_verify_task_no_checks_fails():
 def test_verify_task_composes_test_run(tmp_path):
     test_file = tmp_path / "test_pass.py"
     test_file.write_text("def test_pass():\n    assert True\n", encoding="utf-8")
-    result = verify_task(test_cmd=["python3", "-m", "pytest", "-v", str(test_file)])
+    result = verify_task(test_cmd=[sys.executable, "-m", "pytest", "-v", str(test_file)])
     assert result["passed"] is True
 
 
 def test_run_test_command_check_mode_passes_on_exit_zero_without_counts():
     result = run_test_command(
-        ["python3", "-c", "print('ALL PASS')"], require_tests=False
+        [sys.executable, "-c", "print('ALL PASS')"], require_tests=False
     )
     assert result["passed"] is True
     assert result["zero_executed"] is True
@@ -140,27 +142,27 @@ def test_run_test_command_check_mode_passes_on_exit_zero_without_counts():
 
 def test_run_test_command_check_mode_fails_on_nonzero_exit():
     result = run_test_command(
-        ["python3", "-c", "import sys; sys.exit(3)"], require_tests=False
+        [sys.executable, "-c", "import sys; sys.exit(3)"], require_tests=False
     )
     assert result["passed"] is False
     assert result["error_message"] == "Exit code 3"
 
 
 def test_run_test_command_strict_default_still_fails_without_counts():
-    result = run_test_command(["python3", "-c", "print('ALL PASS')"])
+    result = run_test_command([sys.executable, "-c", "print('ALL PASS')"])
     assert result["passed"] is False
     assert result["zero_executed"] is True
 
 
 def test_verify_task_check_mode_summary():
     result = verify_task(
-        test_cmd=["python3", "-c", "print('ok')"], require_tests=False
+        test_cmd=[sys.executable, "-c", "print('ok')"], require_tests=False
     )
     assert result["passed"] is True
     assert "check: exit 0" in result["summary"]
 
     result = verify_task(
-        test_cmd=["python3", "-c", "import sys; sys.exit(2)"], require_tests=False
+        test_cmd=[sys.executable, "-c", "import sys; sys.exit(2)"], require_tests=False
     )
     assert result["passed"] is False
     assert "check: FAILED (exit 2)" in result["summary"]
