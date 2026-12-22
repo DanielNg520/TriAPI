@@ -135,7 +135,7 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 ## Carryover
 
-Last audit: 2026-12-21 wrap-up (audited through `cf7645e`; 0 new findings)
+Last audit: 2026-12-22 wrap-up (audited through `63f6cca`; 1 new finding)
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
@@ -181,7 +181,9 @@ Last audit: 2026-12-21 wrap-up (audited through `cf7645e`; 0 new findings)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-None open.
+F5 [medium · 1 · 2026-12-22→2026-12-22] `rebuild/scripts/dispatch.py` `dispatch_task`: rollback discards edits made to the target during verification (verified).
+- A passing `--check` also rolls back (content mismatch). The window is the whole test run, far wider than the accepted apply-time one.
+- Proposed: before `restore_file`, compare the target with what `apply_change` wrote; if different, keep it, save the original aside, report.
 
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
