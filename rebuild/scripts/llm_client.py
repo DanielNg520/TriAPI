@@ -22,6 +22,7 @@ import requests
 import yaml
 from pathlib import Path
 
+from scripts.cost import Usage
 from scripts.holiday_calendar import known_holiday_dates
 from scripts.openrouter_sanitizer import sanitize_for_openrouter_content_filter
 
@@ -53,10 +54,10 @@ def is_deepseek_peak_hours(cfg: dict | None = None) -> bool:
     return any(start <= now.hour < end for start, end in windows)
 
 
-def execute_deepseek(prompt: str, system_prompt: str, api_key: str) -> Tuple[str, int, int]:
+def execute_deepseek(prompt: str, system_prompt: str, api_key: str) -> tuple[str, Usage]:
     """Call DeepSeek's OpenAI-compatible chat completions endpoint.
 
-    Returns (response_text, input_tokens, output_tokens).
+    Returns (response_text, usage).
     """
     cfg = load_model_config()
     ds = cfg["deepseek"]
@@ -84,8 +85,23 @@ def execute_deepseek(prompt: str, system_prompt: str, api_key: str) -> Tuple[str
             f"DeepSeek API returned null content (finish_reason="
             f"{choices[0].get('finish_reason')!r}): {json.dumps(data)[:500]}"
         )
-    usage = data.get("usage", {})
-    return response_text, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
+    raw_usage = data.get("usage")
+    if isinstance(raw_usage, dict):
+        hit = raw_usage.get("prompt_cache_hit_tokens")
+        miss = raw_usage.get("prompt_cache_miss_tokens")
+        if hit is None or miss is None:
+            prompt_tokens = raw_usage.get("prompt_tokens")
+            hit, miss = (0, prompt_tokens) if prompt_tokens is not None else (None, None)
+        output = raw_usage.get("completion_tokens")
+    else:
+        hit = miss = output = None
+    return response_text, Usage(
+        provider="deepseek",
+        model=ds["model"],
+        cache_hit_tokens=hit,
+        cache_miss_tokens=miss,
+        output_tokens=output,
+    )
 
 
 def _call_claude_cli(prompt: str, system_prompt: str, model: str | None, effort: str | None) -> str:
@@ -157,7 +173,7 @@ def execute_agy(
     system_prompt: str | None = None,
     model: str | None = None,
     effort: str | None = None,
-) -> str:
+) -> tuple[str, Usage]:
     """Run the local `agy` CLI with JSON output format.
 
     `--dangerously-skip-permissions --mode plan` are always set: without
@@ -174,7 +190,7 @@ def execute_agy(
     `model` and `effort` override the `agy` config block for one call
     (call_deepseek.py's peak-hours fallback passes `deepseek.peak_fallback`).
 
-    Returns the response text verbatim.
+    Returns (response_text, usage) with response_text verbatim.
     """
     cfg = load_model_config()
     agy_cfg = cfg["agy"]
@@ -205,7 +221,16 @@ def execute_agy(
         raise RuntimeError(
             f"agy status={data.get('status')!r} stderr_tail={result.stderr[-200:]!r}"
         )
-    return data["response"]
+    raw_usage = data.get("usage")
+    if not isinstance(raw_usage, dict):
+        raw_usage = {}
+    return data["response"], Usage(
+        provider="agy",
+        model=resolved_model or "default",
+        cache_hit_tokens=raw_usage.get("cache_read_tokens"),
+        cache_miss_tokens=raw_usage.get("input_tokens"),
+        output_tokens=raw_usage.get("output_tokens"),
+    )
 
 
 def extract_code_block(

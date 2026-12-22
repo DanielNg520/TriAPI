@@ -57,34 +57,37 @@ def main() -> int:
             f"[FALLBACK] DeepSeek peak billing window active -- using agy {fallback['model']} (effort {fallback['effort']})",
             file=sys.stderr,
         )
-        response = llm_client.execute_agy(
+        response, usage = llm_client.execute_agy(
             prompt, system_prompt, model=fallback["model"], effort=fallback["effort"]
         )
-        print(response)
-        saved = dispatch.store_response(response)
-        print(f"[response] {saved}", file=sys.stderr)
-        cost.log_cost(task_id, 0, 0)
-        print("[tokens] in=0 out=0 cost_usd=0.000000 (agy peak fallback)", file=sys.stderr)
-        return 0
+        peak = True
+        suffix = " (agy peak fallback)"
+    else:
+        limit = llm_client.load_model_config()["deepseek"]["spend_limit_usd"]
+        budget = cost.check_budget(limit)
+        if not budget["under_limit"]:
+            print(
+                f"[BLOCKED] Cumulative spend ${budget['total_cost_usd']:.4f} exceeds limit ${limit:.2f}",
+                file=sys.stderr,
+            )
+            return 1
 
-    limit = llm_client.load_model_config()["deepseek"]["spend_limit_usd"]
-    budget = cost.check_budget(limit)
-    if not budget["under_limit"]:
-        print(
-            f"[BLOCKED] Cumulative spend ${budget['total_cost_usd']:.4f} exceeds limit ${limit:.2f}",
-            file=sys.stderr,
+        secrets = secrets_loader.load_secrets()
+        response, usage = llm_client.execute_deepseek(
+            prompt, system_prompt, secrets["deepseek_api_key"]
         )
-        return 1
+        peak = False
+        suffix = ""
 
-    secrets = secrets_loader.load_secrets()
-    response, in_tok, out_tok = llm_client.execute_deepseek(
-        prompt, system_prompt, secrets["deepseek_api_key"]
-    )
     print(response)
     saved = dispatch.store_response(response)
     print(f"[response] {saved}", file=sys.stderr)
-    cost.log_cost(task_id, in_tok, out_tok)
-    print(f"[tokens] in={in_tok} out={out_tok} cost_usd={cost.calculate_cost(in_tok, out_tok):.6f}", file=sys.stderr)
+    row = cost.log_cost(task_id, usage, saved.stem, peak=peak)
+    cost_str = f"{row['cost_usd']:.6f}" if row["cost_usd"] is not None else "n/a"
+    print(
+        f"[tokens] hit={usage.cache_hit_tokens} miss={usage.cache_miss_tokens} out={usage.output_tokens} cost_usd={cost_str}{suffix}",
+        file=sys.stderr,
+    )
     return 0
 
 

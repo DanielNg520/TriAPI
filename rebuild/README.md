@@ -9,7 +9,8 @@ Task queue and LLM call scaffold with manual audit step before applying.
 - `scripts/secrets_loader.py` — reads `../config/secrets.enc.yaml`. Requires only `deepseek_api_key`; `open_router_api_key` is read for the peak-hours fallback and the planner. The old root pipeline's keys (`ollama_host`, `google_ai_studio_api_key`, `groq_api_key`) are legacy and device-specific: kept on Fedora for possible future use, omitted on Xubuntu; `rebuild/` never reads them.
 - `scripts/llm_client.py` — `execute_deepseek()`, `execute_planner()`, `execute_agy()` (optional per-call `model`, `effort`).
 - `scripts/openrouter_sanitizer.py` — sanitizes Planner (OpenRouter) text (content filter blocks email/phone/IP-shaped tokens).
-- `scripts/cost.py` — logs DeepSeek tokens and cost to `logs/cost_log.jsonl`.
+- `scripts/cost.py` — `Usage` record, per-model pricing, and the DeepSeek/agy call log `logs/cost_log.jsonl` (override: `COST_LOG_PATH`).
+- `scripts/report.py` — spend by day, model and task, accept rate, retries. See AGENTS.md, Meter.
 - `scripts/call_deepseek.py`, `scripts/call_agy.py`: CLI wrappers, print response to stdout. `call_deepseek.py` blocks only if cumulative spend exceeds `deepseek.spend_limit_usd` (`.inf`, lifted by default) and runs the task through agy with `deepseek.peak_fallback` during peak hours.
 - `scripts/call_planner.py` — CLI interface for invoking the Planner role, structured identically to `call_deepseek.py`/`call_agy.py` with `--prompt-file` and `--system-file` options, outputting generated text to stdout. Backed by `execute_planner()` in `scripts/llm_client.py`, which dispatches requests to OpenRouter according to the configuration defined in `config/model_config.yaml`'s `planner:` section.
 - `scripts/task_queue.py` — task queue CLI (`add`, `list`, `approve`, `claim`, `complete`, `tui`).
@@ -56,7 +57,7 @@ Review `out.txt` before applying anything.
 (`uv pip install --python ../.venv/bin/python -r ../requirements-dev.txt`, or plain
 `pip install -r ../requirements-dev.txt` inside an activated venv) to get `pytest`.
 
-100/100 real tests pass: `python3 -m pytest -v tests/` from the `rebuild/` directory,
+Run `python3 -m pytest -v tests/` from the `rebuild/` directory,
 with the venv active on `PATH`. Use the `-m` form, not a bare `pytest`/`uv run pytest` —
 `-m pytest` prepends cwd to `sys.path` so `tests/` can import the local `scripts` package;
 the bare console script doesn't, and fails every test with `ModuleNotFoundError: No module

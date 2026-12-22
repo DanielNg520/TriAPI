@@ -1,11 +1,12 @@
 import hashlib
+import json
 import os
 from pathlib import Path
 
 import pytest
 
 from scripts import apply_dispatch
-from scripts.dispatch import ledger_path, store_response
+from scripts.dispatch import ledger_path, outcomes_path, store_response
 
 
 def write_response_text(text: str, tmp_path: Path) -> Path:
@@ -247,6 +248,93 @@ def test_test_without_counts_still_rolls_back(capsys, tmp_path):
 
     assert result == 1
     assert target.read_text() == "a\nb\n"
+
+
+def _make_edit(tmp_path: Path, content: bytes = b"a\nb\n", search: str = "a") -> tuple[Path, Path]:
+    target = tmp_path / "target.txt"
+    target.write_bytes(content)
+    response_text = (
+        f"<<<<<<< SEARCH\n{search}\n"
+        "=======\n"
+        "x\n>>>>>>> REPLACE\n"
+    )
+    return target, store_response(response_text)
+
+
+def _assert_single_outcome(response: Path, target: Path, outcome: str) -> dict:
+    lines = outcomes_path().read_text().splitlines()
+    assert len(lines) == 1
+    row = json.loads(lines[0])
+    assert row["v"] == 1
+    assert row["response_sha"] == response.stem
+    assert row["target"] == str(target.resolve())
+    assert row["outcome"] == outcome
+    assert isinstance(row["timestamp"], str) and row["timestamp"]
+    assert "reason" in row
+    return row
+
+
+@pytest.mark.parametrize(
+    ("content", "search", "extra_args", "expected_zero", "expected_outcome", "require_reason"),
+    [
+        pytest.param(b"a\nb\n", "a", [], True, "applied", False, id="applied_no_verifier"),
+        pytest.param(
+            b"a\nb\n",
+            "a",
+            ["--check", "python3 -c 'raise SystemExit(1)'"],
+            False,
+            "rolled_back",
+            True,
+            id="check_failed",
+        ),
+        pytest.param(b"a\nb\n", "missing", [], False, "refused", False, id="search_missing"),
+        pytest.param(b"a\r\nb\nc\n", "b", [], False, "refused", False, id="mixed_line_endings"),
+    ],
+)
+def test_record_outcome_cases(
+    tmp_path,
+    content: bytes,
+    search: str,
+    extra_args: list[str],
+    expected_zero: bool,
+    expected_outcome: str,
+    require_reason: bool,
+):
+    target, response = _make_edit(tmp_path, content=content, search=search)
+
+    result = apply_dispatch.main(["--target", str(target), "--response", str(response), *extra_args])
+
+    assert (result == 0) is expected_zero
+    if not expected_zero:
+        assert target.read_bytes() == content
+    row = _assert_single_outcome(response, target, expected_outcome)
+    assert row["counts"] is None
+    if require_reason:
+        assert isinstance(row["reason"], str) and row["reason"]
+
+
+def test_record_outcome_test_counts(tmp_path):
+    target, response = _make_edit(tmp_path)
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--test", 'python3 -c \'print("3 passed")\'']
+    )
+
+    assert result == 0
+    row = _assert_single_outcome(response, target, "applied")
+    assert row["counts"]["passed"] == 3
+
+
+def test_response_outside_responses_dir_records_nothing(tmp_path):
+    target = tmp_path / "target.txt"
+    target.write_text("a\nb\n")
+    outside_response = tmp_path / "outside.txt"
+    outside_response.write_text("<<<<<<< SEARCH\na\n=======\nx\n>>>>>>> REPLACE\n")
+
+    rc = apply_dispatch.main(["--target", str(target), "--response", str(outside_response)])
+
+    assert rc == 2
+    assert not outcomes_path().exists()
 
 
 def test_test_and_check_mutually_exclusive(tmp_path):

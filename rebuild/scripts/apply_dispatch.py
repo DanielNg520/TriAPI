@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts._root_edit_blocks import apply_edit_blocks
-from scripts.dispatch import dispatch_task, load_stored_response
+from scripts.dispatch import dispatch_task, load_stored_response, record_outcome
 from scripts.llm_client import extract_code_block
 
 
@@ -99,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             old_content, new_content = prepare_edit(args.target, response_text)
     except (ValueError, OSError) as exc:
+        record_outcome(args.response.stem, args.target, "refused", str(exc))
         print(exc, file=sys.stderr)
         return 1
 
@@ -114,6 +115,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.new and not result["passed"]:
         args.target.unlink(missing_ok=True)
 
+    if result["passed"]:
+        outcome = "applied"
+    elif result.get("rolled_back"):
+        outcome = "rolled_back"
+    else:
+        outcome = "refused"
+
+    counts = None
+    if args.test:
+        evidence = result.get("evidence") or {}
+        test_run = evidence.get("test_run") or {}
+        counts = test_run.get("counts")
+
+    record_outcome(args.response.stem, args.target, outcome, result["summary"], counts)
     return print_summary(args.target, old_content, new_content, result)
 
 

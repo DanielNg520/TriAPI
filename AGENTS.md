@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (178 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (217 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -104,8 +104,19 @@ A `--new` file starting with `#!` gets execute permission before verification (o
 `dispatch_task` appends the final file sha256 to the ledger (`DISPATCH_LEDGER_PATH`, default `~/.local/state/dispatch-ledger/applied.sha256`) only after verification passes.
 Enforcement is a git pre-commit hook (`~/.claude/hooks/dispatch-ledger-check.sh`, source in Hivemind `claude/dispatch-gate/`): staged `.py .js .css .html` under gated dirs must have a ledger hash.
 Installed in TriAPI (`.git/hooks/pre-commit` runs the check; Fedora clone, owner 2026-10-09; other clones need the same two-line hook). Hand fixes: the user runs `dispatch-ledger-hand.sh <file>`.
-`git commit --no-verify` and `git -c core.hooksPath` are denied in `~/.claude/settings.json`. Tests redirect ledger and responses dir via `tests/conftest.py`.
+`git commit --no-verify` and `git -c core.hooksPath` are denied in `~/.claude/settings.json`. `tests/conftest.py` redirects the ledger, responses dir, cost log and outcome log.
 Not done by design: response signing or a separate-user daemon; forging a stored response by hand remains possible but deliberate.
+
+### Meter
+
+Report: `cd rebuild && ../.venv/bin/python3 scripts/report.py [--since YYYY-MM-DD] [--top N]`; read-only, days are UTC.
+Prices live in `model_config.yaml` `model_pricing`; each `logs/cost_log.jsonl` row keeps its cost at call time, so a price edit never changes history.
+Trap: a model without a price logs cost null and never counts toward the spend cap; `test_cost.py` pins the configured DeepSeek model to an entry.
+Legacy rows (no `v` key) are priced as flash, all input as cache miss; past v4-pro calls really cost more (owner, 2026-10-13).
+`apply_dispatch.py` appends each result to `logs/outcomes.jsonl`, joined to cost rows by response sha.
+Seam: replies never sent to `apply_dispatch.py` count as "no outcome", not rejected.
+Seam: agy calls have no price, so cost per applied change covers DeepSeek spend only.
+Seam: the spend cap sums all time; choose a period before setting a number.
 
 ## Doc policy
 
@@ -126,16 +137,7 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
-- Plan, meter hardening (owner, 2026-10-13, for public release): own session, trace done, dispatch per file. Steps below.
-- Gaps (verified): `cost.py` undercounts, pricing every call, output included, at one stale flash rate (`model_config.yaml` `deepseek_reference_pricing`).
-- Gaps (verified): log rows lack model, provider, cache-hit tokens, peak flag, response sha.
-- Gaps (verified): cap is all-time cumulative; fallback calls log 0/0 tokens; `call_agy.py` logs nothing; one malformed log line crashes every `check_budget`.
-- Gap (verified): no outcome record; applied, rolled back and refused responses cannot be joined to spend, so effectiveness is unmeasurable.
-- Step 1: per-model pricing (cache hit, miss, output, peak multiplier, `last_verified`) in `model_config.yaml`; `cost.py` reads it there; real rates are in that file's comment.
-- Step 2: `execute_*` return a usage record (prompt hit and miss, completion); log row v2 adds provider, model, peak, cost at call time, response sha.
-- Step 3: legacy rows priced at flash rates, tagged legacy; bad lines skipped, counted.
-- Step 4: `apply_dispatch.py` appends an outcome row (response sha, target, applied, rolled back, refused, test counts).
-- Step 5: report command: spend by day, task, model; accept rate; cost per applied change; spend on rejected responses; retries per task.
+- Next step: check the first off-peak DeepSeek row in `cost_log.jsonl`; its live cache hit and miss fields are unverified (documented names, mocked tests only).
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
 - 2026-10-09: a test-task excerpt must include the class fixture/setup it uses, or DeepSeek invents APIs (Archiver t13 rejected).
 - 2026-10-09: interdependent edits to one file: check each with a single-test command, full suite only on the last (else each rolls back).

@@ -1,5 +1,7 @@
 import hashlib
+import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 from scripts.verify import verify_task
@@ -53,6 +55,41 @@ def load_stored_response(path: str | Path) -> str:
     if resolved_path.stem != expected_digest:
         raise ValueError("response file stem does not match its content hash")
     return file_bytes.decode("utf-8")
+
+
+OUTCOMES_ENV = "DISPATCH_OUTCOMES_PATH"
+
+
+def outcomes_path() -> Path:
+    return (
+        Path(os.environ[OUTCOMES_ENV])
+        if OUTCOMES_ENV in os.environ
+        else Path(__file__).resolve().parents[1] / "logs" / "outcomes.jsonl"
+    )
+
+
+def record_outcome(
+    response_sha: str,
+    target: str | Path,
+    outcome: str,
+    reason: str,
+    counts: dict | None = None,
+) -> None:
+    if outcome not in ("applied", "rolled_back", "refused"):
+        raise ValueError(f"invalid outcome: {outcome!r}")
+    entry = {
+        "v": 1,
+        "response_sha": response_sha,
+        "target": str(Path(target).resolve()),
+        "outcome": outcome,
+        "reason": reason,
+        "counts": counts,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    path = outcomes_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
 
 
 def _line_ending(path: Path) -> str:

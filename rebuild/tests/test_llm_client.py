@@ -1,9 +1,10 @@
 import json
 import types
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from scripts.llm_client import execute_agy, extract_code_block, is_deepseek_peak_hours
+from scripts.cost import Usage
+from scripts.llm_client import execute_agy, execute_deepseek, extract_code_block, is_deepseek_peak_hours
 from scripts.llm_client import execute_planner
 from scripts.openrouter_sanitizer import _PHONE_LIKE_RE
 import pytest
@@ -276,7 +277,7 @@ def test_execute_agy_override_model_and_effort():
     with patch("scripts.llm_client.load_model_config", return_value=cfg), patch(
         "scripts.llm_client.subprocess.run", return_value=proc
     ) as run:
-        result = execute_agy("p", "s", model="gemini-4-hydrogen-high", effort="high")
+        result, _ = execute_agy("p", "s", model="gemini-4-hydrogen-high", effort="high")
 
     assert result == "ok"
     cmd = run.call_args.args[0]
@@ -298,10 +299,91 @@ def test_execute_agy_defaults_to_agy_config():
     with patch("scripts.llm_client.load_model_config", return_value=cfg), patch(
         "scripts.llm_client.subprocess.run", return_value=proc
     ) as run:
-        result = execute_agy("p", "s")
+        result, _ = execute_agy("p", "s")
 
     assert result == "ok"
     cmd = run.call_args.args[0]
     assert cmd[cmd.index("--model") + 1] == "cfg-model"
     assert cmd[cmd.index("--effort") + 1] == "medium"
+
+
+@pytest.mark.parametrize(
+    ("raw_usage", "expected"),
+    [
+        (
+            {
+                "input_tokens": 2999,
+                "output_tokens": 518,
+                "thinking_tokens": 516,
+                "cache_read_tokens": 20671,
+            },
+            Usage("agy", "cfg-model", 20671, 2999, 518),
+        ),
+        (None, Usage("agy", "cfg-model", None, None, None)),
+    ],
+)
+def test_execute_agy_usage(raw_usage, expected):
+    cfg = {
+        "agy": {"model": "cfg-model", "effort": "medium"},
+        "timeouts": {"agy_cli": 600},
+    }
+    payload = {"status": "SUCCESS", "response": "ok"}
+    if raw_usage is not None:
+        payload["usage"] = raw_usage
+    proc = types.SimpleNamespace(
+        returncode=0,
+        stdout=json.dumps(payload),
+        stderr="",
+    )
+
+    with patch("scripts.llm_client.load_model_config", return_value=cfg), patch(
+        "scripts.llm_client.subprocess.run", return_value=proc
+    ):
+        text, usage = execute_agy("p", "s")
+
+    assert text == "ok"
+    assert usage == expected
+
+
+@pytest.mark.parametrize(
+    ("raw_usage", "expected"),
+    [
+        (
+            {
+                "prompt_tokens": 100,
+                "prompt_cache_hit_tokens": 64,
+                "prompt_cache_miss_tokens": 36,
+                "completion_tokens": 7,
+            },
+            Usage("deepseek", "deepseek-chat", 64, 36, 7),
+        ),
+        (
+            {"prompt_tokens": 100, "completion_tokens": 7},
+            Usage("deepseek", "deepseek-chat", 0, 100, 7),
+        ),
+        (None, Usage("deepseek", "deepseek-chat", None, None, None)),
+    ],
+)
+def test_execute_deepseek_usage(raw_usage, expected):
+    cfg = {
+        "deepseek": {
+            "endpoint": "https://api.deepseek.com/chat/completions",
+            "model": "deepseek-chat",
+        },
+        "timeouts": {"http": 30},
+    }
+    payload = {"choices": [{"message": {"content": "ok"}}]}
+    if raw_usage is not None:
+        payload["usage"] = raw_usage
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = payload
+
+    with patch("scripts.llm_client.load_model_config", return_value=cfg), patch(
+        "scripts.llm_client.requests.post", return_value=resp
+    ):
+        text, usage = execute_deepseek("p", "s", "test-key")
+
+    assert text == "ok"
+    assert usage == expected
 
