@@ -6,7 +6,7 @@ Task queue and LLM call scaffold with manual audit step before applying.
 
 - `config/model_config.yaml` — endpoint/model/effort/timeouts, spend limit, and the DeepSeek peak fallback (`deepseek.peak_fallback`). Edit here, not in code.
 - `queue.sqlite3` — SQLite backing database for task queue.
-- `scripts/secrets_loader.py` — reads `../config/secrets.enc.yaml`. Requires only `deepseek_api_key`; `open_router_api_key` is read for the peak-hours fallback and the planner. The old root pipeline's keys (`ollama_host`, `google_ai_studio_api_key`, `groq_api_key`) are legacy and device-specific: kept on Fedora for possible future use, omitted on Xubuntu; `rebuild/` never reads them.
+- `scripts/secrets_loader.py` — reads `../config/secrets.enc.yaml`. Requires only `deepseek_api_key`; `open_router_api_key` is read for the planner only. The old root pipeline's keys (`ollama_host`, `google_ai_studio_api_key`, `groq_api_key`) are legacy and device-specific: kept on Fedora for possible future use, omitted on Xubuntu; `rebuild/` never reads them.
 - `scripts/llm_client.py` — `execute_deepseek()`, `execute_planner()`, `execute_agy()` (optional per-call `model`, `effort`).
 - `scripts/openrouter_sanitizer.py` — sanitizes Planner (OpenRouter) text (content filter blocks email/phone/IP-shaped tokens).
 - `scripts/cost.py` — `Usage` record, per-model pricing, and the DeepSeek/agy call log `logs/cost_log.jsonl` (override: `COST_LOG_PATH`).
@@ -41,6 +41,8 @@ python3 scripts/task_queue.py claim [id]
 python3 scripts/task_queue.py complete --id ID --result RESULT --status done|blocked
 python3 -m scripts.task_queue tui  # tui needs the -m form; `python3 scripts/task_queue.py tui` fails (ModuleNotFoundError: scripts)
 ```
+
+`--depends-on` takes exactly one existing task id; anything else is rejected.
 
 ### Direct LLM Calls
 

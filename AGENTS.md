@@ -133,8 +133,9 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 ## Carryover
 
-- Last audit: 2026-10-13 wrap-up (audited through `1a6cd5e` plus legacy-pipeline removal; 0 new findings; light path: deletions and two one-line dispatches).
+Last audit: 2026-12-21 wrap-up (audited through `7697e90`; 2 new findings)
 
+- Next session: dispatch the F3 fix first (it can apply half a response), then F4; both are in Findings.
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
@@ -179,6 +180,11 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
+F3 [medium · 1 · 2026-12-21→2026-12-21] `scripts/edit_blocks.py:80`: a truncated or unterminated trailing SEARCH/REPLACE block is silently dropped; earlier blocks apply and reach the ledger (verified).
+  `llm_client.execute_deepseek` never checks `finish_reason` on non-null content. Fix: refuse any SEARCH marker left outside parsed blocks, with a regression test.
+F4 [medium · 1 · 2026-12-21→2026-12-21] `rebuild/scripts/vcb_deepseek_call.py:32`: successful calls discard stderr's `[response]` path, so VCB output has no direct route to `apply_dispatch.py` (verified).
+  `vcb_run` prints only the patched file, which may not be retyped. Fix: forward that stderr line; apply the last stored response.
+
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
 ## Virtual Codebase Plan (VCB, large-file edits)
