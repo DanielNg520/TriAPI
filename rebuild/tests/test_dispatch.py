@@ -89,6 +89,107 @@ def test_dispatch_task_apply_error_returns_failure(tmp_path):
     mock_verify.assert_not_called()
 
 
+def test_dispatch_task_apply_error_leaves_target_untouched(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        with patch("scripts.dispatch.apply_change") as mock_apply:
+            mock_apply.side_effect = PermissionError("denied")
+            result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert result["rolled_back"] is False
+    assert "Dispatch error" in result["summary"]
+    assert "edit_kept" not in result
+    assert path.read_bytes() == b"old\n"
+    assert find_saved_original(path) is None
+    mock_verify.assert_not_called()
+
+
+def test_dispatch_task_apply_partial_write_rolls_back(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    def partial_write(*args, **kwargs):
+        path.write_bytes(b"")
+        raise OSError("disk full")
+
+    with patch("scripts.dispatch.apply_change", side_effect=partial_write):
+        result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert result["rolled_back"] is True
+    assert path.read_bytes() == b"old\n"
+    assert find_saved_original(path) is None
+
+
+def test_dispatch_task_apply_partial_write_rollback_fails(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    def partial_write(*args, **kwargs):
+        path.write_bytes(b"")
+        raise OSError("disk full")
+
+    with patch("scripts.dispatch.apply_change", side_effect=partial_write):
+        with patch("scripts.dispatch._restore_original", side_effect=OSError("still full")):
+            result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert result["rolled_back"] is False
+    assert result["edit_kept"] is True
+    saved = find_saved_original(path)
+    assert saved is not None
+    assert saved.read_bytes() == b"old\n"
+    assert str(saved) in result["summary"]
+
+
+def test_dispatch_task_ledger_error_rolls_back(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    with patch("scripts.dispatch.verify_task", return_value={"passed": True, "summary": "ok", "evidence": {}}):
+        with patch("scripts.dispatch.record_applied", side_effect=OSError("ledger down")):
+            result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert result["rolled_back"] is True
+    assert "Ledger error" in result["summary"]
+    assert path.read_bytes() == b"old\n"
+    assert find_saved_original(path) is None
+
+
+def test_dispatch_task_verify_failure_rollback_fails(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    with patch("scripts.dispatch.verify_task", return_value={"passed": False, "summary": "bad", "evidence": {}}):
+        with patch("scripts.dispatch._restore_original", side_effect=PermissionError("denied")):
+            result = dispatch_task(path, new_content="new\n")
+
+    assert result["edit_kept"] is True
+    assert result["rolled_back"] is False
+    assert path.read_bytes() == b"new\n"
+    saved = find_saved_original(path)
+    assert saved is not None
+    assert saved.read_bytes() == b"old\n"
+
+
+def test_dispatch_task_saved_original_unlink_fails(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    with patch("scripts.dispatch.verify_task", return_value={"passed": True, "summary": "ok", "evidence": {}}):
+        with patch("scripts.dispatch.Path.unlink", side_effect=OSError("busy")):
+            result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is True
+    assert "could not remove" in result["summary"]
+    assert path.read_bytes() == b"new\n"
+    assert isolated_ledger.exists()
+
+
 def test_dispatch_task_verify_exception_rolls_back(tmp_path, isolated_ledger):
     path = tmp_path / "file.txt"
     path.write_text("old\n")

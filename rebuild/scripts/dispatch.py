@@ -142,7 +142,7 @@ def find_saved_original(path: str | Path) -> Path | None:
     return matches[0] if matches else None
 
 
-def _roll_back(
+def _restore_original(
     file_path: str,
     original_bytes: bytes,
     applied_bytes: bytes,
@@ -173,6 +173,75 @@ def _roll_back(
     return f"target edited during verification, kept as is; original saved to {saved_path}"
 
 
+def _roll_back(
+    file_path: str,
+    original_bytes: bytes,
+    applied_bytes: bytes,
+    saved_path: Path,
+) -> str | None:
+    try:
+        return _restore_original(file_path, original_bytes, applied_bytes, saved_path)
+    except OSError as err:
+        return (
+            f"rollback failed: {err!r}; check the target; "
+            f"original saved to {saved_path}"
+        )
+
+
+def _apply_failure(
+    err: Exception,
+    file_path: str,
+    original_bytes: bytes,
+    saved_path: Path | None,
+) -> dict:
+    summary = f"Dispatch error: {err}"
+    evidence = {"dispatch_error": str(err)}
+    if saved_path is None:
+        return {
+            "passed": False,
+            "summary": summary,
+            "evidence": evidence,
+            "rolled_back": False,
+        }
+    try:
+        current_bytes = Path(file_path).read_bytes()
+    except OSError as read_err:
+        message = f"cannot read target: {read_err!r}; original saved to {saved_path}"
+        return {
+            "passed": False,
+            "summary": f"{summary}; {message}",
+            "evidence": evidence,
+            "rolled_back": False,
+            "edit_kept": True,
+        }
+    if current_bytes != original_bytes:
+        message = _roll_back(file_path, original_bytes, current_bytes, saved_path)
+        if message is not None:
+            return {
+                "passed": False,
+                "summary": f"{summary}; {message}",
+                "evidence": evidence,
+                "rolled_back": False,
+                "edit_kept": True,
+            }
+        return {
+            "passed": False,
+            "summary": summary,
+            "evidence": evidence,
+            "rolled_back": True,
+        }
+    try:
+        saved_path.unlink(missing_ok=True)
+    except OSError as unlink_err:
+        summary = f"{summary}; could not remove {saved_path}: {unlink_err!r}"
+    return {
+        "passed": False,
+        "summary": summary,
+        "evidence": evidence,
+        "rolled_back": False,
+    }
+
+
 def dispatch_task(
     file_path: str,
     new_content: str | None = None,
@@ -185,21 +254,15 @@ def dispatch_task(
     require_tests: bool = True,
 ) -> dict:
     saved_path = None
+    original_bytes = b""
     try:
         original_bytes = Path(file_path).read_bytes()
         saved_path = _saved_original_path(Path(file_path), original_bytes)
         saved_path.write_bytes(original_bytes)
         original_content = apply_change(file_path, new_content, search_replace_blocks)
         applied_bytes = Path(file_path).read_bytes()
-    except (ValueError, FileNotFoundError) as err:
-        if saved_path is not None:
-            saved_path.unlink(missing_ok=True)
-        return {
-            "passed": False,
-            "summary": f"Dispatch error: {err}",
-            "evidence": {"dispatch_error": str(err)},
-            "rolled_back": False,
-        }
+    except (ValueError, OSError) as err:
+        return _apply_failure(err, file_path, original_bytes, saved_path)
 
     try:
         result = verify_task(
@@ -247,6 +310,30 @@ def dispatch_task(
             }
         return {**result, "rolled_back": True}
 
-    record_applied(file_path)
-    saved_path.unlink(missing_ok=True)
+    try:
+        record_applied(file_path)
+    except OSError as err:
+        message = _roll_back(file_path, original_bytes, applied_bytes, saved_path)
+        if message is not None:
+            return {
+                **result,
+                "passed": False,
+                "summary": f"Ledger error: {err!r}; {message}",
+                "rolled_back": False,
+                "edit_kept": True,
+            }
+        return {
+            **result,
+            "passed": False,
+            "summary": f"Ledger error: {err!r}",
+            "rolled_back": True,
+        }
+    try:
+        saved_path.unlink(missing_ok=True)
+    except OSError as err:
+        return {
+            **result,
+            "summary": f"{result['summary']}; could not remove {saved_path}: {err!r}",
+            "rolled_back": False,
+        }
     return {**result, "rolled_back": False}

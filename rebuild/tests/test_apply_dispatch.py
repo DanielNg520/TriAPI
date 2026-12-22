@@ -486,6 +486,74 @@ def test_record_outcome_cases(
         assert isinstance(row["reason"], str) and row["reason"]
 
 
+def test_missing_response_file_returns_2(capsys, tmp_path):
+    target, response = _make_edit(tmp_path)
+    response.unlink()
+
+    result = apply_dispatch.main(["--target", str(target), "--response", str(response)])
+
+    assert result == 2
+    assert target.read_bytes() == b"a\nb\n"
+    captured = capsys.readouterr()
+    assert captured.err.strip()
+    assert captured.out == ""
+    assert not outcomes_path().exists()
+
+
+def test_new_unwritable_parent_records_refused(capsys, tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("")
+    target = blocker / "new.py"
+    response = store_response("```python\nx = 1\n```\n")
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new"]
+    )
+
+    assert result == 1
+    assert "FAILED (not applied)" in capsys.readouterr().out
+    _assert_single_outcome(response, target, "refused")
+    assert blocker.is_file()
+
+
+def test_new_chmod_failure_leaves_no_target(monkeypatch, tmp_path):
+    target = tmp_path / "new.py"
+    response = store_response("```python\n#!/usr/bin/env python3\nx = 1\n```\n")
+
+    def fail_chmod(self, mode):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "chmod", fail_chmod)
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new"]
+    )
+
+    assert result == 1
+    assert not target.exists()
+    _assert_single_outcome(response, target, "refused")
+
+
+@pytest.mark.parametrize(
+    ("search", "expected"),
+    [("a", 0), ("missing", 1)],
+)
+def test_unwritable_outcome_log_keeps_exit_code(
+    capsys, monkeypatch, tmp_path, search, expected
+):
+    target, response = _make_edit(tmp_path, search=search)
+
+    def fail_record_outcome(*args):
+        raise OSError("full")
+
+    monkeypatch.setattr(apply_dispatch, "record_outcome", fail_record_outcome)
+
+    result = apply_dispatch.main(["--target", str(target), "--response", str(response)])
+
+    assert result == expected
+    assert "outcome not recorded" in capsys.readouterr().err
+
+
 def test_record_outcome_test_counts(tmp_path):
     target, response = _make_edit(tmp_path)
 

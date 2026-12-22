@@ -108,11 +108,24 @@ def print_summary(
     return 0 if result["passed"] else 1
 
 
+def _log_outcome(
+    response_sha: str,
+    target: Path,
+    outcome: str,
+    reason: str,
+    counts: dict | None = None,
+) -> None:
+    try:
+        record_outcome(response_sha, target, outcome, reason, counts)
+    except OSError as exc:
+        print(f"warning: outcome not recorded: {exc!r}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         response_text = load_stored_response(args.response)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
 
@@ -129,21 +142,25 @@ def main(argv: list[str] | None = None) -> int:
                 args.target, response_text, args.expect_sha256
             )
     except (ValueError, OSError) as exc:
-        record_outcome(args.response.stem, args.target, "refused", str(exc))
+        _log_outcome(args.response.stem, args.target, "refused", str(exc))
         print(exc, file=sys.stderr)
         return 1
 
-    if args.new:
-        args.target.parent.mkdir(parents=True, exist_ok=True)
-
     try:
         if args.new:
+            args.target.parent.mkdir(parents=True, exist_ok=True)
             args.target.touch()
             if new_content.startswith("#!"):
                 mode = args.target.stat().st_mode
                 args.target.chmod(mode | ((mode & 0o444) >> 2))
 
         result = run_dispatch(args.target, old_content, new_content, args)
+    except OSError as exc:
+        result = {
+            "passed": False,
+            "summary": f"Dispatch error: {exc}",
+            "rolled_back": False,
+        }
     finally:
         # Rollback leaves a new target empty; non-empty content is verified or edited by someone else.
         if args.new and args.target.is_file() and args.target.stat().st_size == 0:
@@ -162,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         test_run = evidence.get("test_run") or {}
         counts = test_run.get("counts")
 
-    record_outcome(args.response.stem, args.target, outcome, result["summary"], counts)
+    _log_outcome(args.response.stem, args.target, outcome, result["summary"], counts)
     return print_summary(args.target, old_content, new_content, result)
 
 

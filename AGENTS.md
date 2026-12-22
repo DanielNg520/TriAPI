@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (255 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (266 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -101,9 +101,10 @@ A marker line outside a complete block refuses the whole response, as does a Dee
 Seam: an agy reply cut exactly between two blocks is undetectable; check every requested edit is present.
 A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
 `--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file, unless edited meanwhile.
-A verifier that raises rolls back the same way (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
+A verifier that raises or a failed ledger write rolls back the same way (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
 The original is saved beside the target as `<name>.<sha12>.dispatch-orig` before applying, and removed after a clean apply or rollback.
-A leftover one means a hard kill, a kept edit or an I/O error (F8); the next run refuses. Reconcile, delete it, rerun.
+A leftover one means a hard kill, a kept edit, or a failed rollback or cleanup; the next run refuses. Reconcile, delete it, rerun.
+Seam: an unwritable outcome log only warns on stderr; exit code stands, that run has no outcome row.
 If the target changed during verification, the run fails but the file is kept, failed patch included; reconcile it by hand.
 Rollback never overwrites an editor's save-by-replace; no file locking (owner, 2026-12-22).
 Seam: an in-place write landing within rollback's own read-then-write can still be lost.
@@ -188,9 +189,7 @@ Last audit: 2026-12-22 wrap-up (audited through `9f02ca2`; 1 new finding)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-F8 [low · 1 · 2026-12-22→2026-12-22] `rebuild/scripts/dispatch.py` `dispatch_task`: uncaught OSError gives traceback, no outcome row, leftover `.dispatch-orig` (verified).
-- Cases: read-only target (untouched, rerun refused); unwritable ledger or verifier `chmod 444` then failing (patch stays applied).
-- Proposed: one error path: catch OSError around apply, `record_applied` and `_roll_back`; roll back, or keep the marker and report it.
+None open.
 
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
