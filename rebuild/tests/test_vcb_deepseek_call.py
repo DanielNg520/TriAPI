@@ -46,6 +46,24 @@ def test_second_call_retry_task_id():
             assert "--no-fallback" in call.args[0]
 
 
+def test_forwards_response_stderr_lines(capsys):
+    task_id = "task_test"
+    call_fn = make_deepseek_call_fn(task_id)
+    mock_result = MagicMock(
+        returncode=0,
+        stdout="response text",
+        stderr="[tokens] 10 prompt 20 completion\n[response] line one\n[response] line two\nother noise\n",
+    )
+
+    with patch("scripts.vcb_deepseek_call.subprocess.run", return_value=mock_result):
+        res = call_fn("test prompt")
+
+    captured = capsys.readouterr()
+    assert res == "response text"
+    assert captured.out == ""
+    assert captured.err == "[response] line one\n[response] line two\n"
+
+
 def test_failure_path_raises_runtime_error():
     task_id = "task_test"
     call_fn = make_deepseek_call_fn(task_id)

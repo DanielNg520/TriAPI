@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (225 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (226 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -137,7 +137,6 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 Last audit: 2026-12-21 wrap-up (audited through `50c6b1b`; 0 new findings)
 
-- Next session: dispatch the F4 fix (see Findings).
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
@@ -182,10 +181,7 @@ Last audit: 2026-12-21 wrap-up (audited through `50c6b1b`; 0 new findings)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-F4 [medium · 1 · 2026-12-21→2026-12-21] `rebuild/scripts/vcb_deepseek_call.py:32`: success returns stdout only, dropping stderr's `[response] <path>`; VCB output cannot reach `apply_dispatch.py` (verified).
-  `vcb_run.py` prints only the patched file, which may not be retyped. Fix in a new session (owner, 2026-12-21).
-  Fix: forward `[response]` lines to stderr; stdout unchanged. After `vcb_run` exits 0, apply the last path to `<repo-path>/<file-path>` with `apply_dispatch.py`.
-  Tests: add the forwarding case to `rebuild/tests/test_vcb_deepseek_call.py` (mocks use `stderr=""`). Document the apply step in `rebuild/README.md`.
+None open.
 
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 

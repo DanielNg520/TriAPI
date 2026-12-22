@@ -29,6 +29,9 @@ def make_deepseek_call_fn(task_id: str):
             raise RuntimeError(
                 f"call_deepseek.py exited with {result.returncode}: {result.stderr}"
             )
+        for line in result.stderr.splitlines():
+            if line.startswith("[response] "):
+                print(line, file=sys.stderr)
         return result.stdout
 
     return call_fn
