@@ -121,6 +121,9 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 ## Carryover (current state, 2026-09-23)
 
+- Next session (owner, 2026-12-21): fix F2 in `apply_dispatch.py`, then merge the four dated Carryover sections into one, dropping completion lines.
+- Same session: fold F1 into meter Step 1 and delete it; v4-pro retired 2026-11-28, so only stale flash rates remain.
+
 - Last audit: 2026-10-13 wrap-up (audited through `1a6cd5e` plus legacy-pipeline removal; 0 new findings; light path: deletions and two one-line dispatches).
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
