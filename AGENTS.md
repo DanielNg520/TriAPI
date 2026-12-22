@@ -137,7 +137,12 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
-- Next step: check the first off-peak DeepSeek row in `cost_log.jsonl`; its live cache hit and miss fields are unverified (documented names, mocked tests only).
+- Next session, in order (owner, 2026-12-21):
+  1. Fix the `--depends-on` trap below: `cmd_add` (`task_queue.py:88`) inserts the value unchecked; reject anything but one existing task id, with regression tests.
+     Several parents would need a schema change: out of scope. Delete the trap lines with the fix.
+  2. Trim "Future plans" Virtual Codebase Plan to current facts: it has shipped, so it is not a queued plan.
+  3. Check the first off-peak DeepSeek row in `cost_log.jsonl`; live cache hit and miss fields are unverified (documented names, mocked tests only).
+  4. Run "wrap up": the audit covers everything since `1a6cd5e`.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
 - 2026-10-09: a test-task excerpt must include the class fixture/setup it uses, or DeepSeek invents APIs (Archiver t13 rejected).
 - 2026-10-09: interdependent edits to one file: check each with a single-test command, full suite only on the last (else each rolls back).
