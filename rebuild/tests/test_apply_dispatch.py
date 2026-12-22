@@ -208,6 +208,53 @@ def test_new_verify_failure_rolled_back(capsys, monkeypatch, tmp_path):
     assert "FAILED (rolled back)" in captured.out
 
 
+def test_new_verify_interrupt_before_write_retryable(capsys, monkeypatch, tmp_path):
+    target = tmp_path / "interrupt_before.txt"
+    response = write_response_text("```python\nnew content\n```\n", tmp_path)
+
+    def fake(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("scripts.dispatch.verify_task", fake)
+
+    with pytest.raises(KeyboardInterrupt):
+        apply_dispatch.main(
+            ["--target", str(target), "--response", str(response), "--new"]
+        )
+
+    assert not target.exists()
+
+    monkeypatch.setattr(
+        "scripts.dispatch.verify_task",
+        lambda *a, **k: {"passed": True, "summary": "ok", "evidence": {}},
+    )
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new"]
+    )
+
+    assert result == 0
+    assert target.read_text() == "new content\n"
+
+
+def test_new_verify_interrupt_after_edit_keeps_target(capsys, monkeypatch, tmp_path):
+    target = tmp_path / "interrupt_after.txt"
+    response = write_response_text("```python\nnew content\n```\n", tmp_path)
+
+    def fake(*args, **kwargs):
+        target.write_text("edited\n")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("scripts.dispatch.verify_task", fake)
+
+    with pytest.raises(KeyboardInterrupt):
+        apply_dispatch.main(
+            ["--target", str(target), "--response", str(response), "--new"]
+        )
+
+    assert target.read_text() == "edited\n"
+
+
 def _edit_check_script(tmp_path: Path) -> Path:
     script = tmp_path / "edit_check.py"
     script.write_text(

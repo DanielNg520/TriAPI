@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (243 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (246 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -102,6 +102,7 @@ Seam: an agy reply cut exactly between two blocks is undetectable; check every r
 A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
 `--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file, unless edited meanwhile.
 A verifier that raises rolls back the same way (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
+Seam: a hard kill (SIGKILL) during `--new` verification can leave a partial or unverified target; delete it before rerunning.
 If the target changed during verification, the run fails but the file is kept, failed patch included; reconcile it by hand.
 The instant between that comparison and the restore stays unguarded; no file locking (owner, 2026-12-22).
 The original is saved beside it as `<name>.<sha12>.dispatch-orig`; delete that file afterwards.
@@ -185,10 +186,7 @@ Last audit: 2026-12-22 wrap-up (audited through `cef1bcf`; 2 new findings)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-F6 [low · 1 · 2026-12-22→2026-12-22] `rebuild/scripts/apply_dispatch.py` `main`: Ctrl-C during `--new` leaves an empty target; rerun refused "target already exists" (verified).
-- Cause: placeholder removal runs only on normal return. Proposed: `try/finally` around `run_dispatch`, removing an empty placeholder. Workaround: delete the file.
-F7 [low · 1 · 2026-12-22→2026-12-22] `rebuild/scripts/dispatch.py` `_roll_back`: a CRLF target returns as LF if deleted during verification or the applied text has no newline (verified).
-- Proposed: write `original_bytes` back instead of calling `restore_file`; drop `restore_file` and its test; add a CRLF test.
+None open.
 
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 

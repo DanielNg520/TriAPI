@@ -4,7 +4,7 @@ import sys
 import pytest
 from unittest.mock import patch
 
-from scripts.dispatch import apply_change, restore_file, dispatch_task
+from scripts.dispatch import apply_change, dispatch_task
 
 
 def test_apply_change_new_content(tmp_path):
@@ -42,15 +42,6 @@ def test_apply_change_missing_or_duplicate_search_blocks(tmp_path):
     with pytest.raises(ValueError):
         apply_change(missing_path, search_replace_blocks=[("aaa", "x")])
     assert missing_path.read_text() == original_missing
-
-
-def test_restore_file(tmp_path):
-    path = tmp_path / "file.txt"
-    path.write_text("modified\n")
-
-    restore_file(path, "original\n")
-
-    assert path.read_text() == "original\n"
 
 
 def test_dispatch_task_success(tmp_path):
@@ -225,6 +216,30 @@ def test_dispatch_task_unedited_failure_has_no_edit_kept(tmp_path, isolated_ledg
     assert path.read_bytes() == b"old\n"
     assert result["rolled_back"] is True
     assert "edit_kept" not in result
+    assert not list(tmp_path.glob("file.txt.*.dispatch-orig"))
+
+
+@pytest.mark.parametrize(
+    "new_content,delete_during_verify",
+    [("new\n", True), ("new", False)],
+)
+def test_dispatch_task_crlf_target_restores_exact_bytes(
+    tmp_path, isolated_ledger, new_content, delete_during_verify
+):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\r\n")
+
+    def verify_side_effect(*args, **kwargs):
+        if delete_during_verify:
+            path.unlink()
+        return {"passed": False, "summary": "bad", "evidence": {}}
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        result = dispatch_task(path, new_content=new_content)
+
+    assert path.read_bytes() == b"old\r\n"
+    assert result["rolled_back"] is True
     assert not list(tmp_path.glob("file.txt.*.dispatch-orig"))
 
 

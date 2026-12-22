@@ -93,12 +93,6 @@ def record_outcome(
         f.write(json.dumps(entry) + "\n")
 
 
-def _line_ending(path: Path) -> str:
-    if not path.exists():
-        return ""
-    return "\r\n" if b"\r\n" in path.read_bytes() else "\n"
-
-
 def apply_change(
     file_path: str,
     new_content: str | None = None,
@@ -131,21 +125,12 @@ def apply_change(
         for search_text, replace_text in search_replace_blocks:
             final_content = final_content.replace(search_text, replace_text, 1)
 
-    path.write_text(final_content, encoding="utf-8", newline=_line_ending(path))
+    path.write_text(final_content, encoding="utf-8", newline="\r\n" if has_crlf else "\n")
     return original
-
-
-def restore_file(
-    file_path: str,
-    original_content: str,
-) -> None:
-    path = Path(file_path)
-    path.write_text(original_content, encoding="utf-8", newline=_line_ending(path))
 
 
 def _roll_back(
     file_path: str,
-    original_content: str,
     original_bytes: bytes,
     applied_bytes: bytes,
 ) -> str | None:
@@ -153,10 +138,10 @@ def _roll_back(
     try:
         current_bytes = path.read_bytes()
     except FileNotFoundError:
-        restore_file(file_path, original_content)
+        path.write_bytes(original_bytes)
         return None
     if current_bytes == applied_bytes:
-        restore_file(file_path, original_content)
+        path.write_bytes(original_bytes)
         return None
     if not original_bytes:
         return "target edited during verification, kept as is"
@@ -203,7 +188,7 @@ def dispatch_task(
             require_tests=require_tests,
         )
     except Exception as err:
-        message = _roll_back(file_path, original_content, original_bytes, applied_bytes)
+        message = _roll_back(file_path, original_bytes, applied_bytes)
         if message is not None:
             return {
                 "passed": False,
@@ -219,13 +204,13 @@ def dispatch_task(
             "rolled_back": True,
         }
     except BaseException:
-        message = _roll_back(file_path, original_content, original_bytes, applied_bytes)
+        message = _roll_back(file_path, original_bytes, applied_bytes)
         if message is not None:
             print(message, file=sys.stderr)
         raise
 
     if result["passed"] is False:
-        message = _roll_back(file_path, original_content, original_bytes, applied_bytes)
+        message = _roll_back(file_path, original_bytes, applied_bytes)
         if message is not None:
             return {
                 **result,
