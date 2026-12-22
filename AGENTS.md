@@ -102,8 +102,8 @@ Seam: an agy reply cut exactly between two blocks is undetectable; check every r
 A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
 `--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file, unless edited meanwhile.
 A verifier that raises rolls back the same way (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
-The original is saved beside the target as `<name>.<sha12>.dispatch-orig` before applying, and removed when the run finishes.
-A leftover one means a hard kill or a kept edit; the next run refuses. Reconcile the target, delete the saved file, rerun.
+The original is saved beside the target as `<name>.<sha12>.dispatch-orig` before applying, and removed after a clean apply or rollback.
+A leftover one means a hard kill, a kept edit or an I/O error (F8); the next run refuses. Reconcile, delete it, rerun.
 If the target changed during verification, the run fails but the file is kept, failed patch included; reconcile it by hand.
 Rollback never overwrites an editor's save-by-replace; no file locking (owner, 2026-12-22).
 Seam: an in-place write landing within rollback's own read-then-write can still be lost.
@@ -142,7 +142,7 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 ## Carryover
 
-Last audit: 2026-12-22 wrap-up (audited through `cef1bcf`; 2 new findings)
+Last audit: 2026-12-22 wrap-up (audited through `9f02ca2`; 1 new finding)
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
@@ -188,7 +188,9 @@ Last audit: 2026-12-22 wrap-up (audited through `cef1bcf`; 2 new findings)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-None open.
+F8 [low · 1 · 2026-12-22→2026-12-22] `rebuild/scripts/dispatch.py` `dispatch_task`: uncaught OSError gives traceback, no outcome row, leftover `.dispatch-orig` (verified).
+- Cases: read-only target (untouched, rerun refused); unwritable ledger or verifier `chmod 444` then failing (patch stays applied).
+- Proposed: one error path: catch OSError around apply, `record_applied` and `_roll_back`; roll back, or keep the marker and report it.
 
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
