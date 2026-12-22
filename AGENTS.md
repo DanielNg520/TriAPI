@@ -96,6 +96,7 @@ Worker output reaches repos only through `rebuild/scripts/apply_dispatch.py`; ne
 `python3 scripts/apply_dispatch.py --target F --response <stored path> [--new] [--language L] [--test CMD | --check CMD] [--cwd D]`; exit 0 applied, 1 failed, 2 response not stored.
 `--test` needs parsed pytest/unittest counts (zero executed fails); `--check` passes on exit 0 alone, for plain-assert suites (2026-10-09).
 Edit mode takes SEARCH/REPLACE blocks, matched on `\n`-normalized text; apply and rollback keep the target's CRLF/LF style.
+SEARCH matches whole lines only, indentation included; empty REPLACE deletes the lines; edits never add trailing newlines at end of file.
 A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
 `--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file.
 A verifier that raises also rolls back (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
@@ -119,67 +120,41 @@ Hard rule: wrap-up always ends with `git push` right after committing, not just 
 This repo runs on multiple machines — git is the only sync path in use.
 A commit that stays local caused two copies to diverge before (2026-09-12 reconciliation in git log).
 
-## Carryover (current state, 2026-09-23)
-
-- Next session (owner, 2026-12-21): fix F2 in `apply_dispatch.py`, then merge the four dated Carryover sections into one, dropping completion lines.
-- Same session: fold F1 into meter Step 1 and delete it; v4-pro retired 2026-11-28, so only stale flash rates remain.
+## Carryover
 
 - Last audit: 2026-10-13 wrap-up (audited through `1a6cd5e` plus legacy-pipeline removal; 0 new findings; light path: deletions and two one-line dispatches).
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
 - Plan, meter hardening (owner, 2026-10-13, for public release): own session, trace done, dispatch per file. Steps below.
-- Gaps (verified): one stale flash rate (`model_config.yaml` `deepseek_reference_pricing`, moved from deleted `tiers.yaml`); rows lack model, provider, cache-hit tokens, peak flag, response sha.
+- Gaps (verified): `cost.py` undercounts, pricing every call, output included, at one stale flash rate (`model_config.yaml` `deepseek_reference_pricing`).
+- Gaps (verified): log rows lack model, provider, cache-hit tokens, peak flag, response sha.
 - Gaps (verified): cap is all-time cumulative; fallback calls log 0/0 tokens; `call_agy.py` logs nothing; one malformed log line crashes every `check_budget`.
 - Gap (verified): no outcome record; applied, rolled back and refused responses cannot be joined to spend, so effectiveness is unmeasurable.
-- Step 1: per-model pricing (cache hit, miss, output, peak multiplier, `last_verified`) in `model_config.yaml`; `cost.py` reads it there; rates deferred by owner decision.
+- Step 1: per-model pricing (cache hit, miss, output, peak multiplier, `last_verified`) in `model_config.yaml`; `cost.py` reads it there; real rates are in that file's comment.
 - Step 2: `execute_*` return a usage record (prompt hit and miss, completion); log row v2 adds provider, model, peak, cost at call time, response sha.
 - Step 3: legacy rows priced at flash rates, tagged legacy; bad lines skipped, counted.
 - Step 4: `apply_dispatch.py` appends an outcome row (response sha, target, applied, rolled back, refused, test counts).
 - Step 5: report command: spend by day, task, model; accept rate; cost per applied change; spend on rejected responses; retries per task.
-- Owner (2026-10-13): DeepSeek stays as before this session unless an optimization or new gap is found.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
 - 2026-10-09: a test-task excerpt must include the class fixture/setup it uses, or DeepSeek invents APIs (Archiver t13 rejected).
 - 2026-10-09: interdependent edits to one file: check each with a single-test command, full suite only on the last (else each rolls back).
 - 2026-10-09: build prompt excerpts from symbol or `grep -n` anchors (or `vcb_slicer`), never typed line ranges; three prompt errors that day.
 - 2026-10-09: DeepSeek repeatedly emits non-unique SEARCH blocks on large files; `apply_dispatch` refuses them safely. Prefer tiny excerpts around a unique line.
-
-- 2026-09-30: Jules secret key renamed in code, tests and example to `google_jules_api_key`, matching both machines' encrypted files.
-- 2026-09-30: Xubuntu tests need the venv first on PATH (two `test_verify.py` tests spawn bare `python3 -m pytest`), or system pytest installed.
-- `call_agy.py`'s "never touches the target repo itself" contract isn't always true: during a
-  Ghostwriter dispatch, agy directly edited 2 target files on disk itself instead of only
-  replying with text, even though the prompt ended with the required "reply with the complete
-  file content only, no other text" suppression phrase. The edits happened to match the prompt
-  exactly, but this means the human-audit-before-apply step can be silently skipped by agy's own
-  behavior, not just bypassed by a missing instruction. Always diff the target repo's working
-  tree after any agy call, not just after ones that "look like" full-file edits.
-
-## Carryover (current state, 2026-09-18)
-
-- Creative-writing flow is NOT part of TriAPI-dispatched
-  work — moved entirely to the separate `~/Documents/Coding/Ghostwriter` repo's own `plan.md`.
-
-## Carryover (current state, 2026-09-17)
-
-- Three-way (Mac/Fedora/Xubuntu) native-app launcher + `triapi` wrapper rollout complete.
-  - `packaging/ensure_venv.sh` builds a real `.venv` via `uv` + `requirements.txt` on all three, replacing the old fallback-to-system-python3 logic.
-  - `requirements-dev.txt` adds `pytest` (was missing, blocked a fresh clone's test run). 100/100 tests pass on all three with a real venv+pytest present.
-- `ensure_codegraph.py`: installs codegraph via npm if missing, runs `codegraph init` if `.codegraph/codegraph.db` is absent.
-  - Fixed 2026-09-17: first version checked directory existence, always true since `.codegraph/.gitignore` is tracked in git.
-  - Wired into `packaging/triapi-wrapper/install.sh`. Hard rule: run it first on any repo before dispatch work starts.
-- Secrets: `.sops.yaml` lists three age recipients, one per machine (Mac, Fedora, Xubuntu).
-  - Fixed 2026-09-17: Mac had been sharing Fedora's private key file rather than having its own; `sops updatekeys` re-wrapped `config/secrets.enc.yaml` for the corrected 3-key list.
-  - Gitignored, synced via ciphertext only, never plaintext. All three machines decrypt clean with their own distinct key.
-- Dispatch-gate hook (`~/.claude/hooks/dispatch-gate.sh` + `dispatch-gate-arm.sh`): now synced via the `Hivemind` repo (`~/Developer/Hivemind/claude/dispatch-gate/`), symlinked into `~/.claude/hooks/` on all three machines — no longer local-only.
-  - `dispatch-gate-paths.txt` stays local per machine (machine-specific absolute paths, gitignored in Hivemind).
-- Hard rule, added 2026-09-17: any commit touching secrets/access-control paths (`.sops.yaml`, `config/secrets*`, auth config, `~/.claude/` permission-enforcement files) needs the user's explicit confirmation before committing/pushing or installing, not after.
-  - A same-session peer-relay chain skipped this twice (an OAuth-grant relay, and a sops-recipient key) before being caught.
+- Two `test_verify.py` tests spawn bare `python3 -m pytest`: put the venv first on PATH, or install system pytest.
+- Trap: agy can edit target files on disk even when told to reply with text only. Diff the target repo's working tree after every agy call.
+- Creative writing is not dispatched here; it lives in the separate `~/Documents/Coding/Ghostwriter` repo.
+- `packaging/ensure_venv.sh` builds `.venv` via `uv` and `requirements.txt`.
+- `ensure_codegraph.py` installs codegraph via npm if missing and runs `codegraph init` if `.codegraph/codegraph.db` is absent.
+  Test for the db file, not the directory: `.codegraph/.gitignore` is tracked, so the directory always exists.
+  Wired into `packaging/triapi-wrapper/install.sh`. Hard rule: run it first on any repo before dispatch work starts.
+- Secrets: `.sops.yaml` lists three age recipients, one distinct key per machine (Mac, Fedora, Xubuntu).
+  `config/secrets.enc.yaml` is gitignored, synced as ciphertext only, never plaintext.
+- Hard rule (2026-09-17): commits touching secrets or access control need the user's explicit confirmation before committing, pushing or installing.
+  Covers `.sops.yaml`, `config/secrets*`, auth config and `~/.claude/` permission-enforcement files.
 - Gap: `agy` (Google's Antigravity CLI) still has no install doc here — OAuth-only, no known download URL found on any machine checked.
 - Manual test-task cleanup: deleting a `tasks` row alone leaves an orphaned `events` row (no FK cascade) — delete from both tables.
-- Python version floor: PEP 604 `X | None` needs 3.10+, fine on all three machines' actual OS versions.
-
-## Carryover (current state, 2026-09-13)
-
+- Python version floor: 3.10 (PEP 604 `X | None`).
 - `task_queue.py`'s schema is single-parent only — `--depends-on` silently corrupts on multiple space-joined ids.
   Validate a bulk `add` sequence's dependencies resolve to real task ids right away, don't wait for a `claim` failure.
 - `rebuild/tasks/*.md` are per-run dispatch task descriptions, not pipeline code — gitignored, ephemeral.
@@ -187,14 +162,14 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 - `rebuild/scripts/llm_client.py` calls no local model — cloud only (DeepSeek, Planner/Nemotron on OpenRouter, plus local `agy` which is not Ollama).
 - Spend cap: `cost.check_budget` reports only (`.inf`, lifted); a number in `deepseek.spend_limit_usd` re-arms the `call_deepseek.py` block (the only call site).
 - Owner (2026-11-12): DeepSeek peak-hours fallback is agy `gemini-4-hydrogen-high`, effort high (`deepseek.peak_fallback`); deliberate opt-in step up, not an automatic escalation.
-  Done (2026-11-12, `triapi_pf1_*`): `call_deepseek.py` calls `execute_agy(model=, effort=)`; `execute_openrouter` and the `openrouter:` config block deleted.
   Trap: agy `--mode plan` on Hydrogen answers with a plan and asks for approval; end every prompt with "plan approved, reply with ... only, no other text".
   Always diff the full response, not just the requested function.
-- Owner (2026-11-22): `agy.model` is `gemini-4-hydrogen-high` (effort high), the default writer; also the DeepSeek peak fallback coder.
+- Owner (2026-11-22): `agy.model` is `gemini-4-hydrogen-high` (effort high), the default writer.
 - Owner (2026-11-28): DeepSeek model is `deepseek-flash` (thinking disabled); `deepseek.spend_limit_usd` is `.inf` (cap lifted, prepaid balance caps spend at source).
 - Fact (2026-11-12): Fedora `agy models` lists Gemini 4 Argon and Hydrogen (low to xhigh); Argon stays an escalation rung.
 - agy occasionally wraps a plain-file reply in a stray triple-backtick fence despite "file content only" instructions — strip before applying.
 - `~/.claude/hooks/dispatch-gate.sh` (global PreToolUse hook on Edit|Write|NotebookEdit): hard `deny` on any path in `~/.claude/dispatch-gate-paths.txt`.
+  Hooks are symlinks into Hivemind `claude/dispatch-gate/`; the paths file is local per machine.
   Escape hatch: `~/.claude/hooks/dispatch-gate-arm.sh <ttl_seconds> <file>...` writes a single-use, short-TTL marker consumed by the next matching Edit/Write.
   Run it immediately before applying an already-reviewed DeepSeek/agy response, or before a hand fix the user explicitly approves in the moment.
 - Nemotron is a standing Planner role: `rebuild/scripts/call_planner.py` + `llm_client.execute_planner()` + `model_config.yaml`'s `planner:` section (documented in `rebuild/README.md`).
@@ -205,9 +180,6 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-F1 [high · 1 · 2026-10-13] `rebuild/scripts/cost.py`: prices every call at flash $0.14/M (`tiers.yaml`); V4 Pro is $0.66 in, $1.98 out off-peak, double at peak; cap undercounts 5-14x (verified).
-F2 [medium · 2 · 2026-10-28→2026-10-28] `apply_dispatch.py` edits: SEARCH matches substrings; empty REPLACE keeps blanks; EOF block drops the final newline, trailing-blank REPLACE doubles it (verified).
-(Jules key spelling, former F1, fixed 2026-09-30.)
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
 ## Future plans (queued, not started)

@@ -20,19 +20,14 @@ import re
 from pathlib import Path
 
 BLOCK_RE = re.compile(
-    # REPLACE group's trailing "\n" is optional (not "\n>"): a delete-only
-    # edit's most natural rendering is an EMPTY REPLACE section with the
-    # closing marker immediately after "=======", no blank line in between
-    # -- found for real 2026-08-12, a trivial "remove this one import line"
-    # task failed at all four tiers/nine consecutive attempts because every
-    # model wrote exactly that natural empty form and the old mandatory
-    # "\n" before ">>>" could never match it (there was no spare newline
-    # character left after "={3,}\s*\n" already consumed the only one).
+    # Match whole '\n'-terminated lines inside SEARCH and REPLACE and limit
+    # marker whitespace to [^\S\n]* so an empty REPLACE ("") stays distinct
+    # from a single-blank-line REPLACE ("\n") and markers never eat blank lines.
     # 2026-10-08: markers are line-anchored ('^' + re.MULTILINE); without
     # this a REPLACE section quoting the closing marker in backticks was
     # cut mid-line and truncated code got written out.
-    r"^<{3,}\s*SEARCH\s*\n(.*?)\n^={3,}\s*\n(.*?)\n?^>{3,}\s*REPLACE",
-    re.DOTALL | re.IGNORECASE | re.MULTILINE,
+    r"^<{3,}[^\S\n]*SEARCH[^\S\n]*\n((?:[^\n]*\n)*?)^={3,}[^\S\n]*\n((?:[^\n]*\n)*?)^>{3,}[^\S\n]*REPLACE",
+    re.IGNORECASE | re.MULTILINE,
 )
 _FENCE_RE = re.compile(r"^```[a-zA-Z0-9_+-]*\n(.*)\n```$", re.DOTALL)
 
@@ -66,12 +61,12 @@ def build_edit_prompt_header(target_name: str, lessons_block: str = "") -> str:
 
 
 def apply_edit_blocks(original: str, response_text: str) -> tuple[str | None, str]:
-    """Parses SEARCH/REPLACE blocks out of response_text and applies them to
-    original in order. Returns (new_content, "") on success, or (None,
-    error_message) if the response can't be safely applied -- no blocks
-    found, a SEARCH text missing from the file, or a SEARCH text matching
-    more than once (ambiguous). Callers must treat a None return as a
-    failure (retry/escalate), never fall back to overwriting the file with
+    """Parses SEARCH/REPLACE blocks out of response_text and applies them on
+    whole lines to original in order. Returns (new_content, "") on success,
+    or (None, error_message) if the response can't be safely applied -- no
+    blocks found, a blank SEARCH, a SEARCH missing from the file, or a SEARCH
+    matching more than once (ambiguous). Callers must treat a None return as
+    a failure (retry/escalate), never fall back to overwriting the file with
     raw response_text -- that would reopen exactly the hole this module
     closes."""
     # Prevents cmd_dispatch's AttributeError when model output is None/non-string.
@@ -86,9 +81,29 @@ def apply_edit_blocks(original: str, response_text: str) -> tuple[str | None, st
     if not blocks:
         return None, "No SEARCH/REPLACE blocks found in the response."
 
+    orig_trailing_nl = len(original) - len(original.rstrip("\n"))
     content = original
     for i, (search, replace) in enumerate(blocks, start=1):
-        count = content.count(search)
+        if not search.strip():
+            return None, f"Block {i}: SEARCH is blank."
+        lines = (content[:-1] if content.endswith("\n") else content).split("\n") if content else []
+        search_lines = search[:-1].split("\n")
+        replace_lines = replace[:-1].split("\n") if replace else []
+
+        n = len(search_lines)
+        matches = [
+            j for j in range(len(lines) - n + 1) if lines[j : j + n] == search_lines
+        ]
+        # Tolerate one extra trailing blank line in SEARCH at EOF when the file lacks it.
+        if not matches and n >= 2 and search_lines[-1] == "":
+            trimmed = search_lines[:-1]
+            m = len(trimmed)
+            eof_pos = len(lines) - m
+            if eof_pos >= 0 and lines[eof_pos:] == trimmed:
+                matches = [eof_pos]
+                n = m
+
+        count = len(matches)
         if count == 0:
             return None, f"Block {i}: SEARCH text not found verbatim in the current file."
         if count > 1:
@@ -96,7 +111,16 @@ def apply_edit_blocks(original: str, response_text: str) -> tuple[str | None, st
                 f"Block {i}: SEARCH text matches {count} locations in the file -- "
                 "ambiguous, needs more surrounding context to be unique."
             )
-        content = content.replace(search, replace, 1)
+
+        pos = matches[0]
+        new_lines = lines[:pos] + replace_lines + lines[pos + n :]
+        if not new_lines:
+            content = ""
+        else:
+            content = "\n".join(new_lines) + ("\n" if orig_trailing_nl else "")
+            trailing = len(content) - len(content.rstrip("\n"))
+            if trailing > orig_trailing_nl:
+                content = content[: len(content) - (trailing - orig_trailing_nl)]
 
     # Found for real 2026-08-10: a malformed multi-block response (missing
     # or duplicated markers between blocks) can fool BLOCK_RE's non-greedy

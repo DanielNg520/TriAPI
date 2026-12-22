@@ -141,5 +141,100 @@ class TestEditBlocksLeak(unittest.TestCase):
         )
 
 
+def _edit_block(search: str, replace: str) -> str:
+    return f"<<<<<<< SEARCH\n{search}=======\n{replace}>>>>>>> REPLACE\n"
+
+
+class TestEditBlocksContract(unittest.TestCase):
+    def test_partial_line_match_refused(self) -> None:
+        response = _edit_block("x = 1\n", "x = 2\n")
+        for variant, original in (
+            ("suffix", "max_x = 1\n"),
+            ("prefix", "x = 10\n"),
+            ("dropped_indentation", "    x = 1\n"),
+        ):
+            with self.subTest(variant=variant):
+                new_content, error = apply_edit_blocks(original, response)
+                self.assertIsNone(new_content)
+                self.assertIn("not found", error.lower())
+
+    def test_whole_line_match_succeeds_with_partial_matches_present(self) -> None:
+        original = "max_x = 1\nx = 1\n    x = 1\n"
+        response = _edit_block("x = 1\n", "x = 2\n")
+        new_content, error = apply_edit_blocks(original, response)
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "max_x = 1\nx = 2\n    x = 1\n")
+
+    def test_adjacent_duplicate_lines_refused_as_ambiguous(self) -> None:
+        original = "a\nb\nb\n"
+        response = _edit_block("b\n", "c\n")
+        new_content, error = apply_edit_blocks(original, response)
+        self.assertIsNone(new_content)
+        self.assertIn("ambiguous", error.lower())
+
+    def test_empty_replace_mid_file_and_at_eof(self) -> None:
+        original = "a\nb\nc\n"
+        for position, search, expected in (
+            ("mid_file", "b\n", "a\nc\n"),
+            ("eof", "c\n", "a\nb\n"),
+        ):
+            with self.subTest(position=position):
+                new_content, error = apply_edit_blocks(original, _edit_block(search, ""))
+                self.assertEqual(error, "")
+                self.assertEqual(new_content, expected)
+
+    def test_one_blank_line_replace_mid_file(self) -> None:
+        original = "a\nb\nc\n"
+        new_content, error = apply_edit_blocks(original, _edit_block("b\n", "\n"))
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "a\n\nc\n")
+
+    def test_blank_search_refused(self) -> None:
+        original = "a\nb\n"
+        for blank in ("", "\n", "   \n"):
+            with self.subTest(blank=repr(blank)):
+                new_content, error = apply_edit_blocks(original, _edit_block(blank, "c\n"))
+                self.assertIsNone(new_content)
+                self.assertIn("blank", error.lower())
+                self.assertIn("1", error)
+
+    def test_search_with_extra_trailing_blank_at_eof(self) -> None:
+        original = "a\nb\n"
+        new_content, error = apply_edit_blocks(original, _edit_block("b\n\n", "c\n"))
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "a\nc\n")
+
+    def test_replace_with_extra_trailing_blank_at_eof(self) -> None:
+        original = "a\nb\n"
+        new_content, error = apply_edit_blocks(original, _edit_block("b\n", "c\n\n"))
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "a\nc\n")
+
+    def test_search_and_replace_with_extra_trailing_blanks_at_eof(self) -> None:
+        original = "a\nb\n"
+        new_content, error = apply_edit_blocks(original, _edit_block("b\n\n", "c\n\n"))
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "a\nc\n")
+
+    def test_original_without_final_newline(self) -> None:
+        original = "a\nb"
+        new_content, error = apply_edit_blocks(original, _edit_block("b\n", "c\n"))
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "a\nc")
+
+    def test_deleting_every_line_returns_empty_string(self) -> None:
+        original = "a\nb\n"
+        new_content, error = apply_edit_blocks(original, _edit_block("a\nb\n", ""))
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "")
+
+    def test_two_sequential_blocks_in_one_response(self) -> None:
+        original = "a\nb\nc\n"
+        response = _edit_block("a\nb\n", "x\ny\n") + _edit_block("y\nc\n", "y\nz\n")
+        new_content, error = apply_edit_blocks(original, response)
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "x\ny\nz\n")
+
+
 if __name__ == "__main__":
     unittest.main()
