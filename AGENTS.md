@@ -100,9 +100,10 @@ SEARCH matches whole lines only, indentation included; empty REPLACE deletes the
 A marker line outside a complete block refuses the whole response, as does a DeepSeek `finish_reason` other than `stop` (raises; that call's tokens stay unmetered).
 Seam: an agy reply cut exactly between two blocks is undetectable; check every requested edit is present.
 A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
-`--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file.
-A verifier that raises also rolls back (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
+`--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file, unless edited meanwhile.
+A verifier that raises rolls back the same way (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
 If the target changed during verification, the run fails but the file is kept, failed patch included; reconcile it by hand.
+The instant between that comparison and the restore stays unguarded; no file locking (owner, 2026-12-22).
 The original is saved beside it as `<name>.<sha12>.dispatch-orig`; delete that file afterwards.
 Trap: a `--check` that rewrites the target (e.g. a formatter) counts as such an edit; use check-only modes.
 A `--new` file starting with `#!` gets execute permission before verification (owner, 2026-11-13).
@@ -138,7 +139,7 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 ## Carryover
 
-Last audit: 2026-12-22 wrap-up (audited through `63f6cca`; 1 new finding)
+Last audit: 2026-12-22 wrap-up (audited through `cef1bcf`; 2 new findings)
 
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
@@ -184,6 +185,10 @@ Last audit: 2026-12-22 wrap-up (audited through `63f6cca`; 1 new finding)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
+F6 [low · 1 · 2026-12-22→2026-12-22] `rebuild/scripts/apply_dispatch.py` `main`: Ctrl-C during `--new` leaves an empty target; rerun refused "target already exists" (verified).
+- Cause: placeholder removal runs only on normal return. Proposed: `try/finally` around `run_dispatch`, removing an empty placeholder. Workaround: delete the file.
+F7 [low · 1 · 2026-12-22→2026-12-22] `rebuild/scripts/dispatch.py` `_roll_back`: a CRLF target returns as LF if deleted during verification or the applied text has no newline (verified).
+- Proposed: write `original_bytes` back instead of calling `restore_file`; drop `restore_file` and its test; add a CRLF test.
 
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
