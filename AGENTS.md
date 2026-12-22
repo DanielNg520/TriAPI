@@ -170,12 +170,13 @@ Last audit: 2026-12-22 wrap-up (audited through `9f02ca2`; 1 new finding)
   Often reference a target repo's absolute path from whichever machine dispatched them.
 - `rebuild/scripts/llm_client.py` calls no local model — cloud only (DeepSeek, Planner/Nemotron on OpenRouter, plus local `agy` which is not Ollama).
 - Spend cap: `cost.check_budget` reports only (`.inf`, lifted); a number in `deepseek.spend_limit_usd` re-arms the `call_deepseek.py` block (the only call site).
-- Owner (2026-11-12): DeepSeek peak-hours fallback is agy `gemini-4-hydrogen-high`, effort high (`deepseek.peak_fallback`); deliberate opt-in step up, not an automatic escalation.
-  Trap: agy `--mode plan` on Hydrogen answers with a plan and asks for approval; end every prompt with "plan approved, reply with ... only, no other text".
+- Owner (2026-12-22): DeepSeek peak-hours fallback is agy `gemini-helium-high`, effort high (`deepseek.peak_fallback`); deliberate opt-in step up, not an automatic escalation.
+  Trap: agy `--mode plan` can answer with a plan and asks for approval; end every prompt with "plan approved, reply with ... only, no other text".
   Always diff the full response, not just the requested function.
-- Owner (2026-11-22): `agy.model` is `gemini-4-hydrogen-high` (effort high), the default writer.
+- Owner (2026-12-22): `agy.model` is `gemini-helium-high` (effort high), the default writer.
 - Owner (2026-11-28): DeepSeek model is `deepseek-flash` (thinking disabled); `deepseek.spend_limit_usd` is `.inf` (cap lifted, prepaid balance caps spend at source).
-- Fact (2026-11-12): Fedora `agy models` lists Gemini 4 Argon and Hydrogen (low to xhigh); Argon stays an escalation rung.
+- Fact (2026-12-22): Fedora `agy models` lists Gemini Neon, Carbon, Helium and Hydrogen, no Argon; Helium IDs have no `4` (`gemini-helium-*`).
+- Ask owner: which model replaces Argon as the escalation rung?
 - agy occasionally wraps a plain-file reply in a stray triple-backtick fence despite "file content only" instructions — strip before applying.
 - `~/.claude/hooks/dispatch-gate.sh` (global PreToolUse hook on Edit|Write|NotebookEdit): hard `deny` on any path in `~/.claude/dispatch-gate-paths.txt`.
   Hooks are symlinks into Hivemind `claude/dispatch-gate/`; the paths file is local per machine.
