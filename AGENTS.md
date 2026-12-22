@@ -135,8 +135,14 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 ## Carryover
 
-Last audit: 2026-12-21 wrap-up (audited through `50c6b1b`; 0 new findings)
+Last audit: 2026-12-21 wrap-up (audited through `cf7645e`; 0 new findings)
 
+- Next session: close the VCB stale-target gap with a fingerprint check (owner, 2026-12-21).
+  Gap: target edited between VCB run and apply; `apply_dispatch.py` refuses, or the patch still matches and conflicts silently where tests miss.
+  Check: hash the target where `run_vcb` (`rebuild/scripts/vcb_run.py`) reads it; `apply_dispatch.py` `main` refuses if the hash differs at apply.
+  Open, settle in the plan: how the hash travels from run to apply. `load_stored_response` (`dispatch.py`) rejects a response file edited after storing.
+  Non-VCB applies keep working unchanged. `tests/test_vcb_run.py` mocks `builtins.open` and pins `run_vcb`'s return value.
+  Verification includes one live run, planner through `apply_dispatch.py` (never run live; paid DeepSeek call, off-peak only).
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
