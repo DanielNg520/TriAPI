@@ -175,8 +175,8 @@ Last audit: 2026-12-22 wrap-up (audited through `9f02ca2`; 1 new finding)
   Always diff the full response, not just the requested function.
 - Owner (2026-12-22): `agy.model` is `gemini-helium-high` (effort high), the default writer.
 - Owner (2026-11-28): DeepSeek model is `deepseek-flash` (thinking disabled); `deepseek.spend_limit_usd` is `.inf` (cap lifted, prepaid balance caps spend at source).
-- Fact (2026-12-22): Fedora `agy models` lists Gemini Neon, Carbon, Helium and Hydrogen, no Argon; Helium IDs have no `4` (`gemini-helium-*`).
-- Ask owner: which model replaces Argon as the escalation rung?
+- Fact (2026-12-22): Fedora `agy models` lists Gemini Neon, Carbon, Helium and Hydrogen; Helium IDs have no `4` (`gemini-helium-*`).
+- Owner (2026-12-22): the escalation rung is `gemini-4-carbon-high`; a manual choice, not in config.
 - agy occasionally wraps a plain-file reply in a stray triple-backtick fence despite "file content only" instructions — strip before applying.
 - `~/.claude/hooks/dispatch-gate.sh` (global PreToolUse hook on Edit|Write|NotebookEdit): hard `deny` on any path in `~/.claude/dispatch-gate-paths.txt`.
   Hooks are symlinks into Hivemind `claude/dispatch-gate/`; the paths file is local per machine.
