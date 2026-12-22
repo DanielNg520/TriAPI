@@ -8,7 +8,7 @@ deepseek:
   endpoint: "https://api.deepseek.com"
   api_key_secret: deepseek_api_key   # key name in config/secrets.enc.yaml
   # DeepSeek V4.1 Flash; v4-pro retired (owner, 2026-11-28). The API lists no
-  # "deepseek-v4.1-flash" id; deepseek-flash serves DeepSeek-V4.1-Flash-1017.
+  # "deepseek-v4.1-flash" id; deepseek-flash always serves the newest Flash build.
   model: "deepseek-flash"
   # Thinking stays disabled (owner, 2026-11-28). Live check on deepseek-flash: 0 reasoning
   # tokens when disabled, 17 by default. Only top-level reasoning_effort is honoured.
