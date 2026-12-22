@@ -91,7 +91,14 @@ def print_summary(
     result: dict,
 ) -> int:
     added, removed = diffstat(old_content, new_content)
-    status = "PASSED" if result["passed"] else "FAILED (rolled back)"
+    if result["passed"]:
+        status = "PASSED"
+    elif result.get("rolled_back"):
+        status = "FAILED (rolled back)"
+    elif result.get("edit_kept"):
+        status = "FAILED (edit kept, not rolled back)"
+    else:
+        status = "FAILED (not applied)"
     print(f"{status}: {result['summary']} +{added} -{removed}")
     return 0 if result["passed"] else 1
 
@@ -125,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
 
     result = run_dispatch(args.target, old_content, new_content, args)
 
-    if args.new and not result["passed"]:
+    if args.new and not result["passed"] and not result.get("edit_kept"):
         args.target.unlink(missing_ok=True)
 
     if result["passed"]:

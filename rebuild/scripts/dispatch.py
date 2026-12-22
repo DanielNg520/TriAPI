@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -142,6 +143,29 @@ def restore_file(
     path.write_text(original_content, encoding="utf-8", newline=_line_ending(path))
 
 
+def _roll_back(
+    file_path: str,
+    original_content: str,
+    original_bytes: bytes,
+    applied_bytes: bytes,
+) -> str | None:
+    path = Path(file_path)
+    try:
+        current_bytes = path.read_bytes()
+    except FileNotFoundError:
+        restore_file(file_path, original_content)
+        return None
+    if current_bytes == applied_bytes:
+        restore_file(file_path, original_content)
+        return None
+    if not original_bytes:
+        return "target edited during verification, kept as is"
+    digest = hashlib.sha256(original_bytes).hexdigest()[:12]
+    saved_path = path.with_name(f"{path.name}.{digest}.dispatch-orig")
+    saved_path.write_bytes(original_bytes)
+    return f"target edited during verification, kept as is; original saved to {saved_path}"
+
+
 def dispatch_task(
     file_path: str,
     new_content: str | None = None,
@@ -154,7 +178,9 @@ def dispatch_task(
     require_tests: bool = True,
 ) -> dict:
     try:
+        original_bytes = Path(file_path).read_bytes()
         original_content = apply_change(file_path, new_content, search_replace_blocks)
+        applied_bytes = Path(file_path).read_bytes()
     except (ValueError, FileNotFoundError) as err:
         return {
             "passed": False,
@@ -177,7 +203,15 @@ def dispatch_task(
             require_tests=require_tests,
         )
     except Exception as err:
-        restore_file(file_path, original_content)
+        message = _roll_back(file_path, original_content, original_bytes, applied_bytes)
+        if message is not None:
+            return {
+                "passed": False,
+                "summary": f"Verification error: {err!r}; {message}",
+                "evidence": {"verification_error": repr(err)},
+                "rolled_back": False,
+                "edit_kept": True,
+            }
         return {
             "passed": False,
             "summary": f"Verification error: {err!r}",
@@ -185,11 +219,20 @@ def dispatch_task(
             "rolled_back": True,
         }
     except BaseException:
-        restore_file(file_path, original_content)
+        message = _roll_back(file_path, original_content, original_bytes, applied_bytes)
+        if message is not None:
+            print(message, file=sys.stderr)
         raise
 
     if result["passed"] is False:
-        restore_file(file_path, original_content)
+        message = _roll_back(file_path, original_content, original_bytes, applied_bytes)
+        if message is not None:
+            return {
+                **result,
+                "summary": f"{result['summary']}; {message}",
+                "rolled_back": False,
+                "edit_kept": True,
+            }
         return {**result, "rolled_back": True}
 
     record_applied(file_path)

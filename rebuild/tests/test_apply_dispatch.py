@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shlex
 from pathlib import Path
 
 import pytest
@@ -205,6 +206,81 @@ def test_new_verify_failure_rolled_back(capsys, monkeypatch, tmp_path):
     assert not target.exists()
     captured = capsys.readouterr()
     assert "FAILED (rolled back)" in captured.out
+
+
+def _edit_check_script(tmp_path: Path) -> Path:
+    script = tmp_path / "edit_check.py"
+    script.write_text(
+        "import pathlib, sys\n"
+        "pathlib.Path(sys.argv[1]).write_text('edited\\n')\n"
+        "sys.exit(int(sys.argv[2]))\n"
+    )
+    return script
+
+
+def test_check_edit_new_exit_one_kept(capsys, tmp_path):
+    target = tmp_path / "check_new.txt"
+    response = write_response_text("```python\nnew\n```\n", tmp_path)
+    script = _edit_check_script(tmp_path)
+    check_cmd = shlex.join(["python3", str(script), str(target), "1"])
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new", "--check", check_cmd]
+    )
+
+    assert result == 1
+    assert target.exists()
+    assert target.read_text() == "edited\n"
+    captured = capsys.readouterr()
+    assert "FAILED (edit kept, not rolled back)" in captured.out
+    assert list(tmp_path.glob("*.dispatch-orig")) == []
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_check_edit_existing_refused(capsys, tmp_path, exit_code):
+    target = tmp_path / "check_existing.txt"
+    target.write_text("a\nb\n")
+    response = write_response_text("<<<<<<< SEARCH\na\n=======\nx\n>>>>>>> REPLACE\n", tmp_path)
+    script = _edit_check_script(tmp_path)
+    check_cmd = shlex.join(["python3", str(script), str(target), str(exit_code)])
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--check", check_cmd]
+    )
+
+    assert result == 1
+    assert target.read_text() == "edited\n"
+    captured = capsys.readouterr()
+    assert "FAILED (edit kept, not rolled back)" in captured.out
+    origs = list(tmp_path.glob("*.dispatch-orig"))
+    assert len(origs) == 1
+    assert origs[0].read_text() == "a\nb\n"
+    outcome = _assert_single_outcome(response, target, "refused")
+    assert "kept as is" in outcome["reason"]
+
+
+def test_new_dispatch_error_not_applied(capsys, monkeypatch, tmp_path):
+    target = tmp_path / "dispatch_error.txt"
+    response = write_response_text("```python\nbody\n```\n", tmp_path)
+
+    monkeypatch.setattr(
+        "scripts.apply_dispatch.dispatch_task",
+        lambda *a, **k: {
+            "passed": False,
+            "summary": "Dispatch error: x",
+            "evidence": {},
+            "rolled_back": False,
+        },
+    )
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--new"]
+    )
+
+    assert result == 1
+    assert not target.exists()
+    captured = capsys.readouterr()
+    assert "FAILED (not applied)" in captured.out
 
 
 def test_check_exit_zero_applies(capsys, tmp_path):

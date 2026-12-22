@@ -1,3 +1,6 @@
+import hashlib
+import sys
+
 import pytest
 from unittest.mock import patch
 
@@ -117,6 +120,112 @@ def test_dispatch_task_verify_interrupt_restores_and_reraises(tmp_path, isolated
 
     assert path.read_text() == "old\n"
     assert not isolated_ledger.exists()
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        {"passed": False, "summary": "bad", "evidence": {}},
+        RuntimeError("boom"),
+    ],
+)
+def test_dispatch_task_target_changed_during_verify_keeps_edit(tmp_path, isolated_ledger, outcome):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\r\n")
+    edited = b"edited\r\n"
+
+    def verify_side_effect(*args, **kwargs):
+        path.write_bytes(edited)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        result = dispatch_task(path, new_content="new\n")
+
+    assert path.read_bytes() == edited
+    orig_files = list(tmp_path.glob("file.txt.*.dispatch-orig"))
+    assert len(orig_files) == 1
+    digest = hashlib.sha256(b"old\r\n").hexdigest()[:12]
+    expected_name = f"file.txt.{digest}.dispatch-orig"
+    assert orig_files[0].name == expected_name
+    assert orig_files[0].read_bytes() == b"old\r\n"
+    assert result["passed"] is False
+    assert result["rolled_back"] is False
+    assert result["edit_kept"] is True
+    assert "kept as is" in result["summary"]
+    assert not isolated_ledger.exists()
+
+
+def test_dispatch_task_target_changed_during_verify_interrupt(tmp_path, isolated_ledger, capsys):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\r\n")
+    edited = b"edited\r\n"
+
+    def verify_side_effect(*args, **kwargs):
+        path.write_bytes(edited)
+        raise KeyboardInterrupt
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        with pytest.raises(KeyboardInterrupt):
+            dispatch_task(path, new_content="new\n")
+
+    assert path.read_bytes() == edited
+    orig_files = list(tmp_path.glob("file.txt.*.dispatch-orig"))
+    assert len(orig_files) == 1
+    assert orig_files[0].read_bytes() == b"old\r\n"
+    assert "kept as is" in capsys.readouterr().err
+
+
+def test_dispatch_task_real_verifier_target_changed_keeps_edit(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+    code = f"from pathlib import Path; Path({str(path)!r}).write_bytes(b'edited\\n')"
+
+    result = dispatch_task(
+        path,
+        new_content="new\n",
+        test_cmd=[sys.executable, "-c", code],
+        require_tests=False,
+    )
+
+    assert path.read_bytes() == b"edited\n"
+    assert result["passed"] is False
+    assert result["edit_kept"] is True
+
+
+def test_dispatch_task_target_deleted_during_verify_restores(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    def verify_side_effect(*args, **kwargs):
+        path.unlink()
+        return {"passed": False, "summary": "bad", "evidence": {}}
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        result = dispatch_task(path, new_content="new\n")
+
+    assert path.read_bytes() == b"old\n"
+    assert result["rolled_back"] is True
+    assert "edit_kept" not in result
+    assert not list(tmp_path.glob("file.txt.*.dispatch-orig"))
+
+
+def test_dispatch_task_unedited_failure_has_no_edit_kept(tmp_path, isolated_ledger):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.return_value = {"passed": False, "summary": "bad", "evidence": {}}
+        result = dispatch_task(path, new_content="new\n")
+
+    assert path.read_bytes() == b"old\n"
+    assert result["rolled_back"] is True
+    assert "edit_kept" not in result
+    assert not list(tmp_path.glob("file.txt.*.dispatch-orig"))
 
 
 def test_apply_change_search_replace_blocks_preserves_crlf(tmp_path):
