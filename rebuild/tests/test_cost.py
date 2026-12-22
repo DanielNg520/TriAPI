@@ -3,7 +3,7 @@ import json
 import pytest
 import yaml
 
-from scripts.cost import calculate_cost, check_budget, log_cost, read_cost_summary
+from scripts.cost import calculate_cost, check_budget, cost_log_path, log_cost, read_cost_summary
 
 
 def test_calculate_cost_basic(tmp_path):
@@ -53,6 +53,35 @@ def test_log_cost_creates_file_and_appends(tmp_path):
     log_cost("task-b", 30, 40, log_path=str(log_path))
     lines = log_path.read_text().splitlines()
     assert len(lines) == 2
+
+
+def test_cost_log_path_defaults_to_tmp_path_under_fixture(tmp_path):
+    assert cost_log_path().is_relative_to(tmp_path)
+
+
+def test_cost_log_path_env_var_and_explicit_override(tmp_path, monkeypatch):
+    env_log = tmp_path / "env_cost_log.jsonl"
+    monkeypatch.setenv("COST_LOG_PATH", str(env_log))
+
+    log_cost("task-1", 100, 50)
+    assert env_log.exists()
+    assert not (tmp_path / "cost_log.jsonl").exists()
+
+    env_summary = read_cost_summary()
+    assert env_summary["entry_count"] == 1
+    assert env_summary["total_input_tokens"] == 100
+    assert env_summary["total_output_tokens"] == 50
+
+    explicit_log = tmp_path / "explicit_cost_log.jsonl"
+    log_cost("task-2", 200, 75, log_path=explicit_log)
+    assert explicit_log.exists()
+
+    assert read_cost_summary()["entry_count"] == 1
+
+    explicit_summary = read_cost_summary(log_path=explicit_log)
+    assert explicit_summary["entry_count"] == 1
+    assert explicit_summary["total_input_tokens"] == 200
+    assert explicit_summary["total_output_tokens"] == 75
 
 
 def test_read_cost_summary_missing_and_empty(tmp_path):

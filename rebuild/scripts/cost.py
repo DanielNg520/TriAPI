@@ -1,7 +1,18 @@
+import os
 import yaml
 from pathlib import Path
 import json
 from datetime import datetime, timezone
+
+COST_LOG_ENV = "COST_LOG_PATH"
+
+
+def cost_log_path() -> Path:
+    return (
+        Path(os.environ[COST_LOG_ENV])
+        if COST_LOG_ENV in os.environ
+        else Path(__file__).resolve().parents[1] / "logs" / "cost_log.jsonl"
+    )
 
 
 def calculate_cost(
@@ -31,7 +42,7 @@ def log_cost(
     log_path: str | None = None,
 ) -> dict:
     if log_path is None:
-        log_path = Path(__file__).resolve().parents[1] / "logs" / "cost_log.jsonl"
+        log_path = cost_log_path()
 
     record = {
         "task_id": task_id,
@@ -53,11 +64,7 @@ def read_cost_summary(
     log_path: str | None = None,
     config_path: str | None = None,
 ) -> dict:
-    path = (
-        Path(log_path)
-        if log_path is not None
-        else Path(__file__).resolve().parents[1] / "logs" / "cost_log.jsonl"
-    )
+    path = Path(log_path) if log_path is not None else cost_log_path()
 
     if not path.exists():
         return {
