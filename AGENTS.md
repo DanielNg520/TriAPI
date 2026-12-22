@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (266 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (276 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -99,13 +99,14 @@ Edit mode takes SEARCH/REPLACE blocks, matched on `\n`-normalized text; apply an
 SEARCH matches whole lines only, indentation included; empty REPLACE deletes the lines; edits never add trailing newlines at end of file.
 A marker line outside a complete block refuses the whole response, as does a DeepSeek `finish_reason` other than `stop` (raises; that call's tokens stay unmetered).
 Seam: an agy reply cut exactly between two blocks is undetectable; check every requested edit is present.
-A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
+A target with a lone CR, or mixing CRLF and bare LF, is refused (ValueError, bytes untouched), never normalized (2026-10-09).
 `--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file, unless edited meanwhile.
 A verifier that raises or a failed ledger write rolls back the same way (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
 The original is saved beside the target as `<name>.<sha12>.dispatch-orig` before applying, and removed after a clean apply or rollback.
 A leftover one means a hard kill, a kept edit, or a failed rollback or cleanup; the next run refuses. Reconcile, delete it, rerun.
 Seam: an unwritable outcome log only warns on stderr; exit code stands, that run has no outcome row.
 If the target changed during verification, the run fails but the file is kept, failed patch included; reconcile it by hand.
+Rollback is judged by the target's bytes: holding the original counts as rolled back; a failed saved-file cleanup only warns on stderr.
 Rollback never overwrites an editor's save-by-replace; no file locking (owner, 2026-12-22).
 Seam: an in-place write landing within rollback's own read-then-write can still be lost.
 Seam: a hard kill between creating an empty `--new` target and saving its marker gives "target already exists"; delete the empty file.
@@ -190,16 +191,6 @@ Last audit: 2026-12-22 wrap-up (audited through `e17497f`; 2 new findings)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-F9 [medium · 1 · 2026-12-22→2026-12-22] rebuild/scripts/dispatch.py `_restore_original`/`_roll_back`: rollback report assumes file state instead of checking it (verified).
-- Verifier deletes the saved original and edits the target: message still names that file; the only original is lost on exit.
-- Saved-file unlink fails after a good restore: reported "edit kept", outcome `refused`, though the target holds the original.
-- Verifier restores the original itself: also "edit kept", and the leftover blocks the next run.
-- Fix: decide by target bytes (original means restored); rewrite a missing saved copy before naming it; cleanup failure only warns.
-
-F10 [medium · 1 · 2026-12-22→2026-12-22] rebuild/scripts/dispatch.py `apply_change`: lone CR bytes silently become LF (CRLF in CRLF files), untouched lines included (verified).
-- Run reports `applied` and deletes the saved original.
-- Fix: refuse a bare CR beside the mixed-endings check, leaving bytes untouched.
-
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
 ## Virtual Codebase Plan (VCB, large-file edits)

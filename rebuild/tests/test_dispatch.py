@@ -503,3 +503,119 @@ def test_dispatch_task_rollback_preserves_crlf(tmp_path):
     assert result["passed"] is False
     assert result["rolled_back"] is True
     assert path.read_bytes() == b"old line\r\n"
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_dispatch_task_verifier_edits_saved_original(tmp_path, overwrite):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+    edited = b"edited\n"
+
+    def verify_side_effect(*args, **kwargs):
+        saved = find_saved_original(path)
+        if overwrite:
+            saved.write_bytes(b"junk")
+        else:
+            saved.unlink()
+        path.write_bytes(edited)
+        return {"passed": False, "summary": "bad", "evidence": {}}
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        result = dispatch_task(path, new_content="new\n")
+
+    assert path.read_bytes() == edited
+    assert result["edit_kept"] is True
+    saved = find_saved_original(path)
+    assert saved is not None
+    assert saved.read_bytes() == b"old\n"
+    assert str(saved) in result["summary"]
+
+
+def test_dispatch_task_resave_fails(tmp_path):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+    edited = b"edited\n"
+
+    def verify_side_effect(*args, **kwargs):
+        saved = find_saved_original(path)
+        saved.unlink()
+        saved.mkdir()
+        path.write_bytes(edited)
+        return {"passed": False, "summary": "bad", "evidence": {}}
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        result = dispatch_task(path, new_content="new\n")
+
+    assert "could not be saved" in result["summary"]
+    assert result["edit_kept"] is True
+    assert path.read_bytes() == edited
+
+
+def test_dispatch_task_saved_removal_fails(tmp_path, isolated_ledger, capsys):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.return_value = {"passed": False, "summary": "bad", "evidence": {}}
+        with patch("scripts.dispatch.Path.unlink", side_effect=OSError("busy")):
+            result = dispatch_task(path, new_content="new\n")
+
+    assert path.read_bytes() == b"old\n"
+    assert result["rolled_back"] is True
+    assert "edit_kept" not in result
+    saved = find_saved_original(path)
+    assert saved is not None
+    assert str(saved) in capsys.readouterr().err
+
+
+def test_dispatch_task_verifier_restores_target_itself(tmp_path):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    def verify_side_effect(*args, **kwargs):
+        path.write_bytes(b"old\n")
+        return {"passed": False, "summary": "bad", "evidence": {}}
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        result = dispatch_task(path, new_content="new\n")
+
+    assert result["rolled_back"] is True
+    assert "edit_kept" not in result
+    assert find_saved_original(path) is None
+
+
+def test_dispatch_task_restore_original_permission_error(tmp_path):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"old\n")
+
+    def verify_side_effect(*args, **kwargs):
+        path.write_bytes(b"old\n")
+        return {"passed": False, "summary": "bad", "evidence": {}}
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        mock_verify.side_effect = verify_side_effect
+        with patch("scripts.dispatch._restore_original", side_effect=PermissionError("denied")):
+            result = dispatch_task(path, new_content="new\n")
+
+    assert result["rolled_back"] is True
+    assert "edit_kept" not in result
+    assert find_saved_original(path) is None
+
+
+@pytest.mark.parametrize("content", [b"a\rb\nc\n", b"a\rb\r\nc\r\n", b"a\rc\n", b"c\n\r"])
+def test_dispatch_task_lone_cr(tmp_path, content):
+    path = tmp_path / "file.txt"
+    path.write_bytes(content)
+
+    with patch("scripts.dispatch.verify_task") as mock_verify:
+        result = dispatch_task(path, new_content="new\n")
+
+    assert result["passed"] is False
+    assert result["rolled_back"] is False
+    assert "Dispatch error" in result["summary"]
+    assert path.read_bytes() == content
+    assert find_saved_original(path) is None
+    mock_verify.assert_not_called()

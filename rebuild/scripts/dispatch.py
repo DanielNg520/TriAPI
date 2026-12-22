@@ -108,6 +108,8 @@ def apply_change(
     has_bare_lf = b"\n" in raw_bytes.replace(b"\r\n", b"")
     if has_crlf and has_bare_lf:
         raise ValueError(f"mixed line endings (both CRLF and LF) in file: {file_path}")
+    if b"\r" in raw_bytes.replace(b"\r\n", b""):
+        raise ValueError(f"lone CR (carriage return not followed by LF) in file: {file_path}")
 
     original = path.read_text(encoding="utf-8")
 
@@ -146,31 +148,46 @@ def _restore_original(
     file_path: str,
     original_bytes: bytes,
     applied_bytes: bytes,
-    saved_path: Path,
-) -> str | None:
+) -> bool:
     path = Path(file_path)
-    edited = False
     try:
         # The handle is the file that was compared, so it cannot overwrite a
         # replacement an editor swapped in; the re-read detects that swap.
         with path.open("r+b") as handle:
             current_bytes = handle.read()
-            edited = current_bytes != applied_bytes
-            if not edited:
+            if current_bytes == applied_bytes:
                 handle.seek(0)
                 handle.write(original_bytes)
                 handle.truncate()
-        if not edited and path.read_bytes() != original_bytes:
-            edited = True
     except FileNotFoundError:
         path.write_bytes(original_bytes)
-    if not edited:
+    return path.read_bytes() == original_bytes
+
+
+def _remove_saved_original(saved_path: Path) -> None:
+    try:
         saved_path.unlink(missing_ok=True)
-        return None
-    if not original_bytes:
-        saved_path.unlink(missing_ok=True)
-        return "target edited during verification, kept as is"
-    return f"target edited during verification, kept as is; original saved to {saved_path}"
+    except OSError as err:
+        print(
+            f"warning: could not remove saved original {saved_path}: {err!r}",
+            file=sys.stderr,
+        )
+
+
+def _keep_saved_original(saved_path: Path, original_bytes: bytes) -> str:
+    try:
+        if not saved_path.is_file() or saved_path.read_bytes() != original_bytes:
+            saved_path.write_bytes(original_bytes)
+    except OSError as err:
+        return f"; original could not be saved to {saved_path}: {err!r}"
+    return f"; original saved to {saved_path}"
+
+
+def _target_holds(file_path: str, original_bytes: bytes) -> bool:
+    try:
+        return Path(file_path).read_bytes() == original_bytes
+    except OSError:
+        return False
 
 
 def _roll_back(
@@ -179,13 +196,25 @@ def _roll_back(
     applied_bytes: bytes,
     saved_path: Path,
 ) -> str | None:
+    err: OSError | None = None
     try:
-        return _restore_original(file_path, original_bytes, applied_bytes, saved_path)
-    except OSError as err:
-        return (
-            f"rollback failed: {err!r}; check the target; "
-            f"original saved to {saved_path}"
-        )
+        restored = _restore_original(file_path, original_bytes, applied_bytes)
+    except OSError as exc:
+        err = exc
+        restored = _target_holds(file_path, original_bytes)
+    if restored:
+        _remove_saved_original(saved_path)
+        return None
+    if err is None:
+        message = "target edited during verification, kept as is"
+        if not original_bytes:
+            _remove_saved_original(saved_path)
+            return message
+        return message + _keep_saved_original(saved_path, original_bytes)
+    return (
+        f"rollback failed: {err!r}; check the target"
+        + _keep_saved_original(saved_path, original_bytes)
+    )
 
 
 def _apply_failure(
