@@ -194,6 +194,7 @@ File map and entrypoint: `rebuild/README.md`. Python targets only (`ast.parse` c
 - Patches use SEARCH/REPLACE, not unified diffs, through root `scripts/edit_blocks.py`; reuse it, never add a second patch engine.
 - One retry on an apply or syntax failure, then `run_vcb` returns an error.
 - The DeepSeek step runs with `--no-fallback`, so VCB raises during peak hours.
+- Apply the result right after the run (command in `rebuild/README.md`). If `apply_dispatch.py` refuses because the target changed, rerun VCB; never hand-edit the patch.
 - Trap: `codegraph` resolves `file_path` against `repo_path`, not cwd; any new file read must join the two. Mocked tests miss this.
 
 ## Archive
