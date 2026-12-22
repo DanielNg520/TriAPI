@@ -135,7 +135,7 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 ## Carryover
 
-Last audit: 2026-12-21 wrap-up (audited through `7697e90`; 2 new findings)
+Last audit: 2026-12-21 wrap-up (audited through `50c6b1b`; 0 new findings)
 
 - Next session: dispatch the F4 fix (see Findings).
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
@@ -182,8 +182,10 @@ Last audit: 2026-12-21 wrap-up (audited through `7697e90`; 2 new findings)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-F4 [medium · 1 · 2026-12-21→2026-12-21] `rebuild/scripts/vcb_deepseek_call.py:32`: successful calls discard stderr's `[response]` path, so VCB output has no direct route to `apply_dispatch.py` (verified).
-  `vcb_run` prints only the patched file, which may not be retyped. Fix: forward that stderr line; apply the last stored response.
+F4 [medium · 1 · 2026-12-21→2026-12-21] `rebuild/scripts/vcb_deepseek_call.py:32`: success returns stdout only, dropping stderr's `[response] <path>`; VCB output cannot reach `apply_dispatch.py` (verified).
+  `vcb_run.py` prints only the patched file, which may not be retyped. Fix in a new session (owner, 2026-12-21).
+  Fix: forward `[response]` lines to stderr; stdout unchanged. After `vcb_run` exits 0, apply the last path to `<repo-path>/<file-path>` with `apply_dispatch.py`.
+  Tests: add the forwarding case to `rebuild/tests/test_vcb_deepseek_call.py` (mocks use `stderr=""`). Document the apply step in `rebuild/README.md`.
 
 Legacy keys `ollama_host`, `google_ai_studio_api_key`, `groq_api_key` are device-specific: kept on Fedora, omitted on Xubuntu (user, 2026-09-30).
 
