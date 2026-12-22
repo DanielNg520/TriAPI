@@ -348,3 +348,94 @@ def test_test_and_check_mutually_exclusive(tmp_path):
         )
 
     assert excinfo.value.code == 2
+
+
+def test_expect_sha256_match_applies(tmp_path):
+    target, response = _make_edit(tmp_path)
+    fingerprint = sha256_of("a\nb\n")
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--expect-sha256", fingerprint]
+    )
+
+    assert result == 0
+    assert target.read_text() == "x\nb\n"
+    assert ledger_path().read_text().splitlines() == [sha256_of("x\nb\n")]
+
+
+def test_expect_sha256_uppercase_applies(tmp_path):
+    target, response = _make_edit(tmp_path)
+    fingerprint = sha256_of("a\nb\n").upper()
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--expect-sha256", fingerprint]
+    )
+
+    assert result == 0
+    assert target.read_text() == "x\nb\n"
+
+
+def test_expect_sha256_crlf_match_applies(tmp_path):
+    target, response = _make_edit(tmp_path, content=b"a\r\nb\r\n")
+    fingerprint = sha256_of("a\nb\n")
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--expect-sha256", fingerprint]
+    )
+
+    assert result == 0
+    assert target.read_bytes() == b"x\r\nb\r\n"
+
+
+def test_expect_sha256_stale_target_refuses(capsys, tmp_path):
+    target, response = _make_edit(tmp_path)
+    fingerprint = sha256_of("a\nb\n")
+    target.write_bytes(b"edited elsewhere\na\nb\n")
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--expect-sha256", fingerprint]
+    )
+
+    assert result == 1
+    assert target.read_bytes() == b"edited elsewhere\na\nb\n"
+    captured = capsys.readouterr()
+    assert "target changed" in captured.err
+    row = _assert_single_outcome(response, target, "refused")
+    assert isinstance(row["reason"], str) and row["reason"]
+    if ledger_path().exists():
+        assert ledger_path().read_text() == ""
+
+
+def test_expect_sha256_stale_target_search_missing(capsys, tmp_path):
+    target, response = _make_edit(tmp_path, search="not there")
+    fingerprint = sha256_of("a\nb\n")
+    target.write_bytes(b"edited elsewhere\n")
+
+    result = apply_dispatch.main(
+        ["--target", str(target), "--response", str(response), "--expect-sha256", fingerprint]
+    )
+
+    assert result == 1
+    captured = capsys.readouterr()
+    assert "target changed" in captured.err
+
+
+def test_expect_sha256_with_new_exits_2(tmp_path):
+    target = tmp_path / "new_file.py"
+    response = write_response_text("```python\nnew content\n```\n", tmp_path)
+
+    with pytest.raises(SystemExit) as excinfo:
+        apply_dispatch.main(
+            [
+                "--target",
+                str(target),
+                "--response",
+                str(response),
+                "--new",
+                "--expect-sha256",
+                sha256_of("anything\n"),
+            ]
+        )
+
+    assert excinfo.value.code == 2
+    assert not target.exists()

@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (226 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (233 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -93,7 +93,7 @@ them, especially anything that shells out to check external state.
 ### Provenance and apply (added 2026-10-01)
 Worker output reaches repos only through `rebuild/scripts/apply_dispatch.py`; never retype a response with Edit/Write.
 `call_deepseek.py` and `call_agy.py` store every response at `rebuild/logs/responses/<sha256>.txt` (`dispatch.store_response`) and print `[response] <path>` to stderr.
-`python3 scripts/apply_dispatch.py --target F --response <stored path> [--new] [--language L] [--test CMD | --check CMD] [--cwd D]`; exit 0 applied, 1 failed, 2 response not stored.
+`python3 scripts/apply_dispatch.py --target F --response <stored path> [--new | --expect-sha256 H] [--language L] [--test CMD | --check CMD] [--cwd D]`; exit 0 applied, 1 failed, 2 response not stored.
 `--test` needs parsed pytest/unittest counts (zero executed fails); `--check` passes on exit 0 alone, for plain-assert suites (2026-10-09).
 Edit mode takes SEARCH/REPLACE blocks, matched on `\n`-normalized text; apply and rollback keep the target's CRLF/LF style.
 SEARCH matches whole lines only, indentation included; empty REPLACE deletes the lines; edits never add trailing newlines at end of file.
@@ -137,12 +137,6 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 Last audit: 2026-12-21 wrap-up (audited through `cf7645e`; 0 new findings)
 
-- Next session: close the VCB stale-target gap with a fingerprint check (owner, 2026-12-21).
-  Gap: target edited between VCB run and apply; `apply_dispatch.py` refuses, or the patch still matches and conflicts silently where tests miss.
-  Check: hash the target where `run_vcb` (`rebuild/scripts/vcb_run.py`) reads it; `apply_dispatch.py` `main` refuses if the hash differs at apply.
-  Open, settle in the plan: how the hash travels from run to apply. `load_stored_response` (`dispatch.py`) rejects a response file edited after storing.
-  Non-VCB applies keep working unchanged. `tests/test_vcb_run.py` mocks `builtins.open` and pins `run_vcb`'s return value.
-  Verification includes one live run, planner through `apply_dispatch.py` (never run live; paid DeepSeek call, off-peak only).
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
@@ -200,7 +194,9 @@ File map and entrypoint: `rebuild/README.md`. Python targets only (`ast.parse` c
 - Patches use SEARCH/REPLACE, not unified diffs, through root `scripts/edit_blocks.py`; reuse it, never add a second patch engine.
 - One retry on an apply or syntax failure, then `run_vcb` returns an error.
 - The DeepSeek step runs with `--no-fallback`, so VCB raises during peak hours.
-- Apply the result right after the run (command in `rebuild/README.md`). If `apply_dispatch.py` refuses because the target changed, rerun VCB; never hand-edit the patch.
+- `run_vcb` prints `[target-sha256] <hash>` to stderr; pass it to `apply_dispatch.py --expect-sha256`, which refuses a changed target. Flag chosen over a sidecar file (owner, 2026-12-21).
+- Seam: omitting `--expect-sha256` skips the check silently; always use the full command in `rebuild/README.md`.
+- If `apply_dispatch.py` refuses because the target changed, rerun VCB; never hand-edit the patch.
 - Trap: `codegraph` resolves `file_path` against `repo_path`, not cwd; any new file read must join the two. Mocked tests miss this.
 
 ## Archive

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import shlex
 import sys
 from pathlib import Path
@@ -18,16 +19,26 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--response", required=True, type=Path)
     parser.add_argument("--new", action="store_true")
+    parser.add_argument("--expect-sha256")
     parser.add_argument("--language", default="python")
     tests = parser.add_mutually_exclusive_group()
     tests.add_argument("--test")
     tests.add_argument("--check")
     parser.add_argument("--cwd", type=Path)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.new and args.expect_sha256 is not None:
+        parser.error("--expect-sha256 cannot be combined with --new")
+    return args
 
 
-def prepare_edit(target: Path, response_text: str) -> tuple[str, str]:
+def prepare_edit(target: Path, response_text: str, expect_sha256: str | None = None) -> tuple[str, str]:
     old_content = target.read_text(encoding="utf-8")
+    if expect_sha256 is not None:
+        actual = hashlib.sha256(old_content.encode("utf-8")).hexdigest()
+        if actual != expect_sha256.lower():
+            raise ValueError(
+                "target changed since the patch was generated; regenerate the patch"
+            )
     new_content, error = apply_edit_blocks(old_content, response_text)
     if new_content is None:
         raise ValueError(error)
@@ -97,7 +108,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.new:
             old_content, new_content = prepare_new(args.target, response_text, args.language)
         else:
-            old_content, new_content = prepare_edit(args.target, response_text)
+            old_content, new_content = prepare_edit(
+                args.target, response_text, args.expect_sha256
+            )
     except (ValueError, OSError) as exc:
         record_outcome(args.response.stem, args.target, "refused", str(exc))
         print(exc, file=sys.stderr)

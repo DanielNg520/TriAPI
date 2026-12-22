@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import sys
 from pathlib import Path
 
@@ -35,8 +36,9 @@ def run_vcb(
     skeleton = build_skeleton(repo_path, file_path, target_symbol)
     prompt = build_planner_prompt(skeleton, task_description)
     skeleton_draft = planner_call_fn(prompt)
-    with open(Path(repo_path) / file_path) as f:
+    with open(Path(repo_path) / file_path, encoding="utf-8") as f:
         file_content = f.read()
+    print(f"[target-sha256] {hashlib.sha256(file_content.encode('utf-8')).hexdigest()}", file=sys.stderr)
     return materialize(file_path, file_content, skeleton_draft, task_description, materializer_call_fn)
 
 
