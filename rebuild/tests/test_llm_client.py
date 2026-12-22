@@ -387,3 +387,58 @@ def test_execute_deepseek_usage(raw_usage, expected):
     assert text == "ok"
     assert usage == expected
 
+
+def _mock_deepseek_reply(content, finish_reason):
+    cfg = {
+        "deepseek": {
+            "endpoint": "https://api.deepseek.com/chat/completions",
+            "model": "deepseek-chat",
+        },
+        "timeouts": {"http": 30},
+    }
+    usage = {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}
+    payload = {
+        "choices": [
+            {
+                "message": {"content": content},
+                "finish_reason": finish_reason,
+            }
+        ],
+        "usage": usage,
+    }
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = payload
+    return cfg, resp, usage
+
+
+@pytest.mark.parametrize(
+    "finish_reason",
+    ["length", "insufficient_system_resource"],
+)
+def test_execute_deepseek_refuses_incomplete(finish_reason):
+    cfg, resp, usage = _mock_deepseek_reply("partial", finish_reason)
+
+    with patch("scripts.llm_client.load_model_config", return_value=cfg), patch(
+        "scripts.llm_client.requests.post", return_value=resp
+    ):
+        with pytest.raises(RuntimeError) as excinfo:
+            execute_deepseek("p", "s", "test-key")
+
+    message = str(excinfo.value)
+    assert "incomplete" in message
+    assert finish_reason in message
+    assert repr(usage) in message
+
+
+@pytest.mark.parametrize("finish_reason", ["stop", None])
+def test_execute_deepseek_accepts_finished(finish_reason):
+    cfg, resp, _ = _mock_deepseek_reply("ok", finish_reason)
+
+    with patch("scripts.llm_client.load_model_config", return_value=cfg), patch(
+        "scripts.llm_client.requests.post", return_value=resp
+    ):
+        text, _ = execute_deepseek("p", "s", "test-key")
+
+    assert text == "ok"
+

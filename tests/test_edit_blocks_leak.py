@@ -235,6 +235,45 @@ class TestEditBlocksContract(unittest.TestCase):
         self.assertEqual(error, "")
         self.assertEqual(new_content, "x\ny\nz\n")
 
+    def test_incomplete_trailing_block_refused(self) -> None:
+        original = "a\nb\nc\nd\n"
+        complete = _edit_block("a\n", "x\n")
+        cut_points = [
+            ("opening marker", "<<<<<<< SEA"),
+            ("search text", "<<<<<<< SEARCH\nc\n"),
+            ("after divider", "<<<<<<< SEARCH\nc\nd\n=======\n"),
+            ("replace text", "<<<<<<< SEARCH\nc\nd\n=======\ny\n"),
+            ("closing marker", "<<<<<<< SEARCH\nc\nd\n=======\ny\nz\n>>>>>>> REPL"),
+        ]
+        for name, tail in cut_points:
+            with self.subTest(cut=name):
+                new_content, error = apply_edit_blocks(original, complete + tail)
+                self.assertIsNone(new_content)
+                self.assertIn("incomplete", error.lower())
+
+    def test_block_with_prose_and_blank_lines_applies(self) -> None:
+        original = "a\nb\n"
+        response = (
+            "Here is the change.\n"
+            "\n"
+            + _edit_block("a\n", "x\n")
+            + "\nThat is all.\n"
+        )
+        new_content, error = apply_edit_blocks(original, response)
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "x\nb\n")
+
+    def test_marker_inside_prose_still_applies(self) -> None:
+        original = "a\nb\n"
+        response = (
+            "Note: the marker <<<<<<< SEARCH appears mid-line here.\n"
+            + _edit_block("a\n", "x\n")
+            + "Done.\n"
+        )
+        new_content, error = apply_edit_blocks(original, response)
+        self.assertEqual(error, "")
+        self.assertEqual(new_content, "x\nb\n")
+
 
 if __name__ == "__main__":
     unittest.main()

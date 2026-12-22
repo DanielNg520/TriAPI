@@ -16,7 +16,7 @@ Nothing auto-applied. See `rebuild/README.md`, `rebuild/PHASES.md`, `rebuild/RUL
 Design principle: hub-and-spoke, not waterfall. Every worker result routes through Claude before the next step.
 No worker-to-worker handoff, ever — that chain shape is what let bugs propagate silently in the old pipeline.
 
-Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (221 pass; system python3 lacks pytest).
+Test command: `uv pip install -r requirements-dev.txt` once, then `cd rebuild && ../.venv/bin/python3 -m pytest -v tests/` (225 pass; system python3 lacks pytest).
 Root `python3 -m pytest tests/` covers `edit_blocks.py` only
 
 ### Constructor/builder worker split — optional, judgment call (added 2026-09-06)
@@ -97,6 +97,8 @@ Worker output reaches repos only through `rebuild/scripts/apply_dispatch.py`; ne
 `--test` needs parsed pytest/unittest counts (zero executed fails); `--check` passes on exit 0 alone, for plain-assert suites (2026-10-09).
 Edit mode takes SEARCH/REPLACE blocks, matched on `\n`-normalized text; apply and rollback keep the target's CRLF/LF style.
 SEARCH matches whole lines only, indentation included; empty REPLACE deletes the lines; edits never add trailing newlines at end of file.
+A marker line outside a complete block refuses the whole response, as does a DeepSeek `finish_reason` other than `stop` (raises; that call's tokens stay unmetered).
+Seam: an agy reply cut exactly between two blocks is undetectable; check every requested edit is present.
 A target mixing CRLF and bare LF is refused (ValueError, bytes untouched), never normalized (2026-10-09).
 `--new` takes the first fenced block for a file that must not exist. Verification failure rolls back and removes a new file.
 A verifier that raises also rolls back (e.g. `--check "VAR=x cmd"`; write `env VAR=x cmd`).
@@ -135,7 +137,7 @@ A commit that stays local caused two copies to diverge before (2026-09-12 reconc
 
 Last audit: 2026-12-21 wrap-up (audited through `7697e90`; 2 new findings)
 
-- Next session: dispatch the F3 fix first (it can apply half a response), then F4; both are in Findings.
+- Next session: dispatch the F4 fix (see Findings).
 - Owner (2026-10-13): wrap-up stays with Claude ($2/month accepted); DeepSeek thinking off (cost); per-dispatch audit offload not built.
 - Math 2026-10-13: per-dispatch audit at ~2000 calls/month about $66-130; session-end-only about $3; both lose to $2 of Claude wrap-up.
 - Calibration 2026-10-13: V4 Pro thinking audit on a past project (`693ea74`) caught the anchor bug, missed F35; in 10.9k, out 29.6k, real $0.066, 4 min.
@@ -180,8 +182,6 @@ Last audit: 2026-12-21 wrap-up (audited through `7697e90`; 2 new findings)
   A repo's real test command (venv, wrapper script, etc.) is that repo's own convention, recorded there, not here.
 
 ## Findings
-F3 [medium · 1 · 2026-12-21→2026-12-21] `scripts/edit_blocks.py:80`: a truncated or unterminated trailing SEARCH/REPLACE block is silently dropped; earlier blocks apply and reach the ledger (verified).
-  `llm_client.execute_deepseek` never checks `finish_reason` on non-null content. Fix: refuse any SEARCH marker left outside parsed blocks, with a regression test.
 F4 [medium · 1 · 2026-12-21→2026-12-21] `rebuild/scripts/vcb_deepseek_call.py:32`: successful calls discard stderr's `[response]` path, so VCB output has no direct route to `apply_dispatch.py` (verified).
   `vcb_run` prints only the patched file, which may not be retyped. Fix: forward that stderr line; apply the last stored response.
 

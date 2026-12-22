@@ -64,7 +64,8 @@ def apply_edit_blocks(original: str, response_text: str) -> tuple[str | None, st
     """Parses SEARCH/REPLACE blocks out of response_text and applies them on
     whole lines to original in order. Returns (new_content, "") on success,
     or (None, error_message) if the response can't be safely applied -- no
-    blocks found, a blank SEARCH, a SEARCH missing from the file, or a SEARCH
+    blocks found, an incomplete (truncated) block marker outside the complete
+    blocks, a blank SEARCH, a SEARCH missing from the file, or a SEARCH
     matching more than once (ambiguous). Callers must treat a None return as
     a failure (retry/escalate), never fall back to overwriting the file with
     raw response_text -- that would reopen exactly the hole this module
@@ -80,6 +81,19 @@ def apply_edit_blocks(original: str, response_text: str) -> tuple[str | None, st
     blocks = BLOCK_RE.findall(text)
     if not blocks:
         return None, "No SEARCH/REPLACE blocks found in the response."
+
+    # Reject leftover marker lines outside complete blocks (truncated reply).
+    outside = BLOCK_RE.sub("", text)
+    for line in outside.splitlines():
+        stripped = line.lstrip()
+        if (
+            re.match(r"^(?:<{3,}|>{3,}|={3,}[^\S\n]*$)", stripped)
+        ):
+            return (
+                None,
+                f"Incomplete block marker line {line!r}; the response looks "
+                "truncated or malformed.",
+            )
 
     orig_trailing_nl = len(original) - len(original.rstrip("\n"))
     content = original

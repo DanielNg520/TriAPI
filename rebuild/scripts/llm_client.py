@@ -57,7 +57,7 @@ def is_deepseek_peak_hours(cfg: dict | None = None) -> bool:
 def execute_deepseek(prompt: str, system_prompt: str, api_key: str) -> tuple[str, Usage]:
     """Call DeepSeek's OpenAI-compatible chat completions endpoint.
 
-    Returns (response_text, usage).
+    Returns (response_text, usage). Raises RuntimeError if the reply is incomplete (finish_reason present and not "stop").
     """
     cfg = load_model_config()
     ds = cfg["deepseek"]
@@ -84,6 +84,12 @@ def execute_deepseek(prompt: str, system_prompt: str, api_key: str) -> tuple[str
         raise RuntimeError(
             f"DeepSeek API returned null content (finish_reason="
             f"{choices[0].get('finish_reason')!r}): {json.dumps(data)[:500]}"
+        )
+    finish_reason = choices[0].get("finish_reason")
+    if finish_reason is not None and finish_reason != "stop":
+        raise RuntimeError(
+            f"DeepSeek API reply incomplete (finish_reason={finish_reason!r}, "
+            f"usage={data.get('usage')!r}): {json.dumps(data)[:500]}"
         )
     raw_usage = data.get("usage")
     if isinstance(raw_usage, dict):
